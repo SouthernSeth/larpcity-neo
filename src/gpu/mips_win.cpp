@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <mutex>
 #include <set>
 #include <string>
@@ -43,6 +45,9 @@ using texevents::PlacedFootprint;
 using texevents::Shape;
 using Words = resource::Words;
 using namespace detail;
+
+// The hashes of the pieces a detiling made: (level, slice), hash.
+using PieceHashes = std::vector<std::pair<std::pair<u32, u32>, u64>>;
 
 constexpr std::string_view kModule = "larp_gpu::mips";
 constexpr u32 kIndexBits = 24;
@@ -95,6 +100,9 @@ constexpr const char* kPremiseNames[kPremises] = {
 };
 std::atomic<u64> g_wrong[kPremises];
 std::atomic<u64> g_said{0};
+// How many differences compare says, each with its piece; those said.
+constexpr u64 kDifferencesSaid = 8;
+std::atomic<u64> g_differences{0};
 
 // A premise of the design found wrong: counted, said once per kind (with
 // `what`), in every build.
@@ -102,9 +110,8 @@ template <typename What>
 void premise(usize kind, What&& what) {
   if (g_wrong[kind].fetch_add(1, std::memory_order_relaxed) == 0) {
     const std::string text = what();
-    log_text(Level::Warn, kModule,
-             fmt("mip handles: a premise is wrong: %s: %s (said once; counted in the line \"mip handles: premises\")",
-                 kPremiseNames[kind], text.c_str()));
+    say(true, fmt("mip handles: a premise is wrong: %s: %s (said once; counted in the line \"mip handles: premises\")",
+                  kPremiseNames[kind], text.c_str()));
   }
 }
 
@@ -117,15 +124,6 @@ std::optional<std::pair<u32, u16>> parts(u64 value) noexcept {
   if (!is_handle(value) || (value & ~(kHandle | kRecordMask)) != 0) return std::nullopt;
   return std::pair{static_cast<u32>(value & ((u64{1} << kIndexBits) - 1)), static_cast<u16>(value >> kIndexBits)};
 }
-
-// What names a mip handle's texture: its content and the first title level
-// it holds.
-struct Name {
-  u32 path = 0;
-  u32 index = 0;
-  u32 first = 0;
-  friend constexpr auto operator<=>(const Name&, const Name&) = default;
-};
 
 // A change of a handle's level set.
 struct Change {
@@ -145,8 +143,11 @@ struct Change {
   std::set<std::pair<u32, u32>> done;
   std::optional<Name> name;
   // Its texture was found in the store: the change is one of its users and
-  // reads nothing.
+  // reads nothing (but with kept_check()); with the texture's hashes.
   bool found = false;
+  std::shared_ptr<const Hashes> found_hashes;
+  // With kept_check(): the hashes of the pieces its reads brought.
+  Hashes hashes;
 };
 
 // A loaded handle's upload memory, kept until its upload is on the queue.
@@ -181,9 +182,11 @@ struct Record {
   // The texture the handle shows; none before the first change is complete.
   std::optional<Shown> shown;
   // The name under which the store has the texture shown, if it is the
-  // store's; whether it holds every piece of its levels.
+  // store's; whether it holds every piece of its levels; with kept_check(),
+  // its pieces' hashes.
   std::optional<Name> shown_name;
   bool shown_whole = false;
+  std::shared_ptr<const Hashes> shown_hashes;
   // The first level of the last change opened.
   u32 target = 0;
   // Changes not complete, oldest first.
@@ -194,6 +197,17 @@ struct Record {
   std::map<u32, std::vector<u8>> cpu_slices;
   std::optional<CpuImage> cpu_image;
   std::unique_ptr<Loading> loaded;
+};
+
+// A read made only for kept_check(): the found texture and what filled it,
+// and what the read brings had the change not been found.
+struct ReadCheck {
+  Check check;
+  Words key{};
+  u32 first = 0;
+  std::pair<u32, u32> fresh{};
+  std::shared_ptr<const Shape> shape;
+  std::shared_ptr<Hosted> hosted;
 };
 
 // A transient buffer: the destination of one read of a handle.
@@ -207,6 +221,9 @@ struct Buffer {
   std::map<usize, usize> landed;
   usize covered = 0;
   bool failed = false;
+  // With kept_check(), a read of a change answered from the store: what its
+  // bytes are compared with.
+  std::unique_ptr<ReadCheck> check;
 };
 
 struct Slot {
@@ -223,6 +240,8 @@ struct Stored {
   u32 users = 0;
   u64 since = 0;
   u64 bytes = 0;
+  // With kept_check(): its pieces' hashes.
+  std::shared_ptr<const Hashes> hashes;
 };
 
 struct Going {
@@ -269,10 +288,14 @@ struct Store {
   u64 limit = 0;
 
   // The texture of `name` for a change of a handle of description `key`,
-  // now one of its users; null: not on the card.
-  std::shared_ptr<Hosted> find(const Name& name, const Words& key, usize texinfo) {
+  // now one of its users, with its hashes; null: not on the card (counted).
+  std::pair<std::shared_ptr<Hosted>, std::shared_ptr<const Hashes>> find(const Name& name, const Words& key,
+                                                                         usize texinfo) {
     const auto it = by_name.find(name);
-    if (it == by_name.end()) return nullptr;
+    if (it == by_name.end()) {
+      add(kNotFound, 1);
+      return {};
+    }
     Stored& s = it->second;
     if (s.key != key) {
       premise(kKeptOtherDesc, [&] {
@@ -280,27 +303,39 @@ struct Store {
                    "is of %s",
                    name.path, name.index, name.first, texinfo, hex_words(key).c_str(), hex_words(s.key).c_str());
       });
-      return nullptr;
+      add(kNotFound, 1);
+      return {};
     }
-    if (s.hosted->unmade()) return nullptr;
+    if (s.hosted->unmade()) {
+      add(kNotFound, 1);
+      return {};
+    }
     if (s.users == 0) {
       kept.erase(s.since);
       kept_bytes = kept_bytes > s.bytes ? kept_bytes - s.bytes : 0;
+      add(kFromKept, 1);
+    } else {
+      add(kFromShown, 1);
     }
     s.users += 1;
-    return s.hosted;
+    return {s.hosted, s.hashes};
   }
 
   // `hosted`, a complete texture of `name` that a handle shows from now on:
   // the store's, with that handle its user, unless a texture of the name has
   // users already. A kept one of the name is dropped for it.
-  bool enter(const Name& name, const Words& key, const std::shared_ptr<Hosted>& hosted) {
+  bool enter(const Name& name, const Words& key, const std::shared_ptr<Hosted>& hosted,
+             std::shared_ptr<const Hashes> hashes) {
     if (const auto it = by_name.find(name); it != by_name.end()) {
-      if (it->second.users > 0) return false;
+      if (it->second.users > 0) {
+        add(kNotIndexed, 1);
+        return false;
+      }
       kept.erase(it->second.since);
       kept_bytes = kept_bytes > it->second.bytes ? kept_bytes - it->second.bytes : 0;
+      add(kSuperseded, 1);
     }
-    by_name[name] = Stored{hosted, key, 1, 0, 0};
+    by_name[name] = Stored{hosted, key, 1, 0, 0, std::move(hashes)};
     return true;
   }
 
@@ -322,6 +357,7 @@ struct Store {
     s.bytes = *bytes;
     kept[tick] = name;
     kept_bytes += *bytes;
+    add(kKeptEntered, 1);
     trim();
   }
 
@@ -383,6 +419,8 @@ struct Store {
     by_name.erase(it);
     kept_bytes = kept_bytes > bytes ? kept_bytes - bytes : 0;
     going.push_back(Going{host_started(), frame, bytes});
+    add(kDropped, 1);
+    add(kDroppedBytes, bytes);
     if (g_hooks.cardmem_kept_dropped != nullptr) g_hooks.cardmem_kept_dropped(bytes);
     return bytes;
   }
@@ -471,8 +509,9 @@ void open_change(Store& store, Record& r, u32 first, std::pair<u32, u32> fresh) 
   std::optional<Name> name;
   if (r.range.content && !r.range.cpu_read) name = Name{r.range.content->path, r.range.content->index, first};
   std::shared_ptr<Hosted> hosted;
+  std::shared_ptr<const Hashes> found_hashes;
   bool found = false;
-  if (shape && name) hosted = store.find(*name, r.key, r.range.texinfo);
+  if (shape && name) std::tie(hosted, found_hashes) = store.find(*name, r.key, r.range.texinfo);
   if (hosted)
     found = true;
   else if (shape)
@@ -492,6 +531,7 @@ void open_change(Store& store, Record& r, u32 first, std::pair<u32, u32> fresh) 
   c.hosted = std::move(hosted);
   c.name = name;
   c.found = found;
+  c.found_hashes = std::move(found_hashes);
   r.target = first;
   r.changes.push_back(std::move(c));
 }
@@ -592,14 +632,18 @@ struct Detiled {
   bool misplaced = false;
   // Level 0's slices as plain images, for cpu_image.
   std::vector<std::pair<u32, std::vector<u8>>> cpu;
+  // Asked for (kept_check()): a hash of each piece detiled.
+  PieceHashes hashes;
 };
 
 // Detiles the levels of `fresh` whose bytes lie whole in a buffer holding the
 // range's image from `offset` (`bytes`) into upload memory, as uploads into
 // `hosted`, of `shape`. `image`: the layout the range's bytes are in and the
-// title level its level 0 is, where that is not the texture's own.
+// title level its level 0 is, where that is not the texture's own. The bytes
+// detiled are counted in `count`; with `hashes`, each piece detiled is hashed.
 Detiled detile(const Shape& shape, const std::shared_ptr<Hosted>& hosted, std::pair<u32, u32> fresh, u64 offset,
-               std::span<const u8> bytes, bool cpu, const std::pair<tex::Layout, u32>* image) {
+               std::span<const u8> bytes, bool cpu, const std::pair<tex::Layout, u32>* image, usize count,
+               bool hashes) {
   Detiled d;
   const tex::Layout& layout = image != nullptr ? image->first : shape.layout;
   const u32 shift = image != nullptr ? image->second : 0;
@@ -637,7 +681,10 @@ Detiled detile(const Shape& shape, const std::shared_ptr<Hosted>& hosted, std::p
   }
   if (all.empty()) return d;
   std::optional<texevents::Cut> memory = texevents::upload_memory(total);
-  if (!memory) return d;
+  if (!memory) {
+    add(kNoUpload, 1);
+    return d;
+  }
   u8* const data = memory->data;
   const u64 at = memory->offset;
   std::vector<std::pair<u32, PlacedFootprint>> copies;
@@ -658,10 +705,17 @@ Detiled detile(const Shape& shape, const std::shared_ptr<Hosted>& hosted, std::p
       these.push_back(&p);
       detile_parts.push_back(texevents::detail::Part{p.level - shift, in_layout, p.f, p.rows});
     }
-    if (!texevents::detail::detile_into(r, bytes, data, detile_parts)) continue;
+    if (!texevents::detail::detile_into(r, bytes, data, detile_parts)) {
+      add(kNotDetiled, 1);
+      continue;
+    }
     bool level0 = false;
     for (const Piece* p : these) {
       d.done.emplace_back(p->level, p->slice);
+      // (The upload memory holds the footprint, written by the detiling just
+      // now.)
+      if (hashes) d.hashes.push_back({{p->level, p->slice}, piece_hash(data, p->f, p->rows, p->row_bytes)});
+      add(count, u64{p->f.row_pitch} * p->rows * p->f.depth);
       PlacedFootprint f = p->f;
       f.offset += at;
       copies.emplace_back(p->sub, f);
@@ -715,6 +769,7 @@ void exchange(u64 handle, const Record& r, u32 first, std::shared_ptr<const Shap
   shows.handle = handle;
   shows.into = hosted;
   ops.push_back(std::move(shows));
+  add(kExchanged, 1);
   const std::lock_guard lock(g_ops_mu);
   texevents::handle_shows(handle, r.key, first, std::move(shape), std::move(hosted));
   for (Op& op : ops) g_ops.push_back(std::move(op));
@@ -741,6 +796,7 @@ void complete(Store& store, u64 handle, Record& r, Change c) {
     r.shown = Shown{c.first, shape, hosted};
     r.shown_name = c.name;
     r.shown_whole = true;
+    r.shown_hashes = std::move(c.found_hashes);
     return;
   }
   const tex::Layout& layout = shape->layout;
@@ -758,8 +814,9 @@ void complete(Store& store, u64 handle, Record& r, Change c) {
   }
   // The levels it holds already, with nothing brought: no change.
   if (c.fresh.first == c.fresh.second && r.shown && r.shown->first == c.first) return;
-  // Whether it will hold every piece of its levels.
+  // Whether it will hold every piece of its levels, and their hashes.
   bool whole = missing == 0;
+  Hashes hashes = std::move(c.hashes);
   std::vector<Op> ops;
   std::vector<u32> kept;
   for (u32 level = c.first; level < layout.desc.mips; ++level)
@@ -769,14 +826,24 @@ void complete(Store& store, u64 handle, Record& r, Change c) {
       whole = whole && r.shown_whole;
       std::vector<std::pair<u32, u32>> subresources;
       usize lacking = 0;
+      u64 bytes = 0;
       for (const u32 level : kept) {
         for (u32 slice = 0; slice < slices; ++slice) {
           const std::optional<u32> from = subresource(*r.shown->shape, *r.shown->hosted, level, slice);
           const std::optional<u32> to = subresource(*shape, *hosted, level, slice);
-          if (from && to)
+          if (from && to) {
             subresources.emplace_back(*from, *to);
-          else
+            if (diagnostics()) {
+              const std::optional<Footprint> fp = footprint(hosted->desc(), *to);
+              bytes += fp ? fp->bytes : 0;
+            }
+            if (r.shown_hashes) {
+              const auto h = r.shown_hashes->find({level, slice});
+              if (h != r.shown_hashes->end()) hashes[{level, slice}] = h->second;
+            }
+          } else {
             ++lacking;
+          }
         }
       }
       if (lacking > 0) {
@@ -786,6 +853,8 @@ void complete(Store& store, u64 handle, Record& r, Change c) {
                      static_cast<unsigned long long>(handle), lacking);
         });
       }
+      add(kCardCopies, subresources.size());
+      add(kCardBytes, bytes);
       if (!subresources.empty()) {
         Op copy;
         copy.kind = Op::Kind::Copy;
@@ -803,12 +872,15 @@ void complete(Store& store, u64 handle, Record& r, Change c) {
     }
   }
   exchange(handle, r, c.first, shape, hosted, std::move(ops));
+  std::shared_ptr<const Hashes> kept_hashes;
+  if (kept_check()) kept_hashes = std::make_shared<const Hashes>(std::move(hashes));
   std::optional<Name> indexed;
-  if (c.name && whole && store.enter(*c.name, r.key, hosted)) indexed = c.name;
+  if (c.name && whole && store.enter(*c.name, r.key, hosted, kept_hashes)) indexed = c.name;
   if (r.shown_name && r.shown) store.release(*r.shown_name, r.shown->hosted);
   r.shown = Shown{c.first, shape, hosted};
   r.shown_name = indexed;
   r.shown_whole = whole;
+  r.shown_hashes = std::move(kept_hashes);
 }
 
 // Completes `r`'s changes that are complete, oldest first: each only once
@@ -1027,6 +1099,7 @@ Sizes sizes() {
   s.buffers = m.buffers.size();
   s.stored = m.store.by_name.size();
   s.kept = m.store.kept.size();
+  s.kept_bytes = m.store.kept_bytes;
   return s;
 }
 
@@ -1047,6 +1120,8 @@ void reset() {
   }
   for (auto& w : g_wrong) w.store(0, std::memory_order_relaxed);
   g_said.store(0, std::memory_order_relaxed);
+  g_differences.store(0, std::memory_order_relaxed);
+  reset_counts();
   g_given_up.store(0, std::memory_order_relaxed);
   t_notes.clear();
   t_arena_notes.clear();
@@ -1060,6 +1135,7 @@ std::vector<Op> take() {
 }
 
 u64 hand_out(const Range& range) {
+  add(range.kind == Kind::Whole ? kHandedWhole : kHandedInPlace, 1);
   const Words key = resource::placed_desc_key(range.desc);
   if (!range.content && !range.cpu_read) {
     premise(kKeptUnnamed, [&] { return fmt("texinfo %#zx handed out with no name: its textures are not kept", range.texinfo); });
@@ -1086,6 +1162,7 @@ void set_levels(u64 handle, u32 first) {
     return;
   }
   const u32 before = r->target;
+  add(first < before ? kGrown : kShrunk, 1);
   open_change(m.store, *r, first, {first, std::max(before, first)});
 }
 
@@ -1094,14 +1171,22 @@ bool wants_reads(u64 handle) {
   usize why = 0;
   const Record* const r = mip_record(mips_locked(), handle, &why);
   if (r == nullptr) return true;
-  return !(!r->changes.empty() && !r->changes.back().issued && r->changes.back().found);
+  return kept_check() || !(!r->changes.empty() && !r->changes.back().issued && r->changes.back().found);
+}
+
+void not_read(u64 len) noexcept {
+  add(kReadsSaved, 1);
+  add(kReadBytesSaved, len);
 }
 
 u8* read_into(u64 handle, u64 offset, u64 len) {
   if (len == 0) return reinterpret_cast<u8*>(usize{1});
+  add(kReads, 1);
+  add(kReadBytes, len);
   const std::lock_guard lock(g_mu);
   Mips& m = mips_locked();
   std::optional<u64> change;
+  std::unique_ptr<ReadCheck> check;
   usize why = 0;
   Record* const r = mip_record(m, handle, &why);
   const auto call = [&] { return fmt("read_into(%#llx, %#llx, %#llx)", ull(handle), ull(offset), ull(len)); };
@@ -1119,8 +1204,19 @@ u8* read_into(u64 handle, u64 offset, u64 len) {
     if (c == nullptr) {
       premise(kNoChange, [&] { return call() + " with no change open"; });
     } else if (c->found) {
-      // A change answered from the store reads nothing.
-      premise(kKeptRead, [&] { return call() + " of a change answered from the store"; });
+      // A change answered from the store: read only for the check, which the
+      // change does not wait for.
+      if (kept_check() && c->name && c->shape && c->hosted) {
+        check = std::make_unique<ReadCheck>();
+        check->check = Check{*c->name, r->range.kind, r->range.shifted, c->found_hashes};
+        check->key = r->key;
+        check->first = c->first;
+        check->fresh = c->fresh;
+        check->shape = c->shape;
+        check->hosted = c->hosted;
+      } else {
+        premise(kKeptRead, [&] { return call() + " of a change answered from the store"; });
+      }
     } else {
       c->open += 1;
       change = c->id;
@@ -1130,6 +1226,7 @@ u8* read_into(u64 handle, u64 offset, u64 len) {
   b.handle = handle;
   b.change = change;
   b.offset = offset;
+  b.check = std::move(check);
   b.memory = std::make_shared<Memory>(static_cast<usize>(len));
   u8* const at = b.memory->at;
   m.buffers[reinterpret_cast<usize>(at)] = std::move(b);
@@ -1186,6 +1283,7 @@ void release(u64 handle) {
       return fmt("handle %#llx released with reads still to land (dropped as they land)", ull(handle));
     });
   }
+  add(kReleased, 1);
   let_go(m.store, *r);
   free_handle(m, handle);
 }
@@ -1202,8 +1300,9 @@ void view(const std::array<u32, 14>* resource, const std::array<u32, 16>* desc, 
   view_of(r, d, slot, false);
 }
 
-void view_of(const std::array<u32, 14>& resource, const std::array<u32, 16>& desc, u64 slot, bool /*via_device*/) {
+void view_of(const std::array<u32, 14>& resource, const std::array<u32, 16>& desc, u64 slot, bool via_device) {
   const u64 handle = u64{desc[10]} | u64{desc[11]} << 32;
+  add(via_device ? kViewsDevice : kViews, 1);
   const u32 first = resource::first_mip(desc);
   {
     const std::lock_guard lock(g_mu);
@@ -1292,6 +1391,11 @@ void landed(Destination into, bool ok) {
     // level (0: its own); the layout, if the library knows it.
     u32 shifted_first = 0;
     std::optional<tex::Layout> shifted;
+    // The handle's kind and `shifted`, for the pieces' hashes.
+    Kind kind = Kind::Whole;
+    bool range_shifted = false;
+    // A read for the check alone.
+    std::unique_ptr<ReadCheck> check;
   };
   std::optional<Work> work;
   {
@@ -1338,30 +1442,49 @@ void landed(Destination into, bool ok) {
         return fmt("a read into handle %#llx's buffer failed: its levels are not uploaded", ull(handle));
       });
     }
-    Record* const r = record_in(m.slots, handle, nullptr);
-    if (r == nullptr || !done.change) return;
-    Change* c = nullptr;
-    for (Change& each : r->changes)
-      if (each.id == *done.change) c = &each;
-    if (c == nullptr) return;
-    if (c->shape && c->hosted && !done.failed) {
+    // A read for the check alone: compared whether the handle lives or not,
+    // with no change to wait for it.
+    if (done.check) {
+      if (done.failed) return;
       Work w;
-      w.id = c->id;
-      w.shape = c->shape;
-      w.hosted = c->hosted;
-      w.fresh = c->fresh;
-      w.cpu = r->range.cpu_read;
-      if (r->range.shifted && c->first > 0) {
-        w.shifted_first = c->first;
-        w.shifted = shifted_layout(r->key, c->first);
+      w.check = std::move(done.check);
+      w.shape = w.check->shape;
+      w.hosted = w.check->hosted;
+      w.fresh = w.check->fresh;
+      if (w.check->check.shifted && w.check->first > 0) {
+        w.shifted_first = w.check->first;
+        w.shifted = shifted_layout(w.check->key, w.check->first);
       }
       w.buffer = std::move(done);
       work = std::move(w);
     } else {
-      // (Nothing to detile: the change goes on without it.)
-      c->open -= 1;
-      advance(m.store, handle, *r);
-      return;
+      Record* const r = record_in(m.slots, handle, nullptr);
+      if (r == nullptr || !done.change) return;
+      Change* c = nullptr;
+      for (Change& each : r->changes)
+        if (each.id == *done.change) c = &each;
+      if (c == nullptr) return;
+      if (c->shape && c->hosted && !done.failed) {
+        Work w;
+        w.id = c->id;
+        w.shape = c->shape;
+        w.hosted = c->hosted;
+        w.fresh = c->fresh;
+        w.cpu = r->range.cpu_read;
+        w.kind = r->range.kind;
+        w.range_shifted = r->range.shifted;
+        if (r->range.shifted && c->first > 0) {
+          w.shifted_first = c->first;
+          w.shifted = shifted_layout(r->key, c->first);
+        }
+        w.buffer = std::move(done);
+        work = std::move(w);
+      } else {
+        // (Nothing to detile: the change goes on without it.)
+        c->open -= 1;
+        advance(m.store, handle, *r);
+        return;
+      }
     }
   }
   Work& w = *work;
@@ -1380,7 +1503,15 @@ void landed(Destination into, bool ok) {
   }
   // (Every byte of it has landed.)
   const std::span<const u8> bytes(w.buffer.memory->at, w.buffer.memory->len);
-  Detiled d = detile(*w.shape, w.hosted, w.fresh, w.buffer.offset, bytes, w.cpu, image ? &*image : nullptr);
+  if (w.check) {
+    const Detiled d = detile(*w.shape, w.hosted, w.fresh, w.buffer.offset, bytes, false, image ? &*image : nullptr,
+                             kDetiledBytes, true);
+    // (Its upload is not queued: the found texture stays as it is.)
+    compare(w.check->check, handle, d.hashes);
+    return;
+  }
+  Detiled d = detile(*w.shape, w.hosted, w.fresh, w.buffer.offset, bytes, w.cpu, image ? &*image : nullptr,
+                     kDetiledBytes, kept_check());
   if (d.misplaced) {
     const tex::Layout& l = w.shape->layout;
     premise(kPlace, [&] {
@@ -1409,6 +1540,7 @@ void landed(Destination into, bool ok) {
   for (Change& c : r->changes) {
     if (c.id != w.id) continue;
     c.done.insert(d.done.begin(), d.done.end());
+    for (const auto& [piece, hash] : d.hashes) c.hashes[piece] = PieceHash{hash, w.kind, w.range_shifted};
     c.open -= 1;
     advance(m.store, handle, *r);
     break;
@@ -1437,6 +1569,7 @@ void submission() {
 }
 
 u64 hand_out_loaded(const Loaded& l) {
+  add(kLoadedHanded, 1);
   const Words key = resource::placed_desc_key(l.desc);
   const std::shared_ptr<const Shape> shape = texevents::handle_shape(key, 0);
   const std::shared_ptr<Hosted> hosted = shape ? Hosted::for_loaded(*shape) : nullptr;
@@ -1457,7 +1590,7 @@ u64 hand_out_loaded(const Loaded& l) {
   if (shape && hosted && !bytes.empty()) {
     const tex::Layout& layout = shape->layout;
     const u32 levels = layout.desc.mips;
-    Detiled d = detile(*shape, hosted, {0, levels}, 0, bytes, false, nullptr);
+    Detiled d = detile(*shape, hosted, {0, levels}, 0, bytes, false, nullptr, kLoadedBytes, false);
     const u32 slices = layout.desc.dimension == tex::Dimension::Tex3d ? 1 : layout.slices;
     const usize all = usize{levels} * slices;
     const usize missing = all - std::min(d.done.size(), all);
@@ -1515,9 +1648,12 @@ void field_names(u64 handle, bool names) {
   Record* const r = record(m, handle);
   if (r == nullptr || !r->loaded) return;
   Loading& l = *r->loaded;
+  const bool first = !l.told;
   l.told = true;
   l.field = names;
   if (l.field || l.objects > 0) return;
+  if (first) add(kUnnamed, 1);
+  add(kLoadedReleased, 1);
   free_handle(m, handle);
 }
 
@@ -1529,10 +1665,14 @@ resource::AtHandle object_asked(u64 handle, const resource::Words& words, u32 la
     usize why = 0;
     Record* const r = record(mips_locked(), handle, &why);
     if (r == nullptr) {
+      add(kObjectsAsked, 1);
       premise(why, [&] { return fmt("a resource object asked for at %#llx", ull(handle)); });
       return answer;
     }
-    if (!r->loaded) return answer;
+    if (!r->loaded) {
+      add(kObjectsAsked, 1);
+      return answer;
+    }
     const usize texinfo = r->range.texinfo;
     // The description's layout word (11) names how the memory at the address
     // is tiled. The title leaves it 0 where the place named one: the object
@@ -1586,6 +1726,7 @@ resource::AtHandle object_asked(u64 handle, const resource::Words& words, u32 la
     Record* const r = record(mips_locked(), handle);
     if (r != nullptr && r->loaded) r->loaded->row_prefix.reset();
   }
+  add(kObjectsMade, 1);
   texture->AddRef();
   answer.kind = resource::AtHandle::Loaded;
   answer.texture = texture;
@@ -1601,6 +1742,7 @@ void object_gone(u64 handle) {
   Loading& l = *r->loaded;
   l.objects = l.objects > 0 ? l.objects - 1 : 0;
   if (!l.told || l.field || l.objects > 0) return;
+  add(kLoadedReleased, 1);
   free_handle(m, handle);
 }
 
@@ -1689,7 +1831,9 @@ std::optional<CpuImage> level_image(u64 handle, u32 level) {
       }
       // (The upload memory's mapping holds each footprint: the buffer is
       // kept under the lock held here.)
-      return p.image(tight(l.unsent->base, at, p.rows, p.row_bytes));
+      std::vector<u8> image = tight(l.unsent->base, at, p.rows, p.row_bytes);
+      add(kImagesUpload, 1);
+      return p.image(std::move(image));
     }
     if (!l.sent) {
       premise(kNotRead, [&] { return fmt("level %u of loaded handle %#llx asked for: it had no upload memory", level, ull(handle)); });
@@ -1698,13 +1842,20 @@ std::optional<CpuImage> level_image(u64 handle, u32 level) {
     hosted = r->shown->hosted;
   }
   std::vector<u8> got;
+  const auto began = std::chrono::steady_clock::now();
   ID3D12Resource* const texture = hosted->made();
-  if (texture == nullptr || g_hooks.host_read_now == nullptr || !g_hooks.host_read_now(texture, p.parts, p.total, &got)) {
+  const bool read =
+      texture != nullptr && g_hooks.host_read_now != nullptr && g_hooks.host_read_now(texture, p.parts, p.total, &got);
+  add(kWaitUs,
+      static_cast<u64>(
+          std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count()));
+  if (!read) {
     premise(kNotRead, [&] {
       return fmt("level %u of loaded handle %#llx could not be read back from the card", level, ull(handle));
     });
     return std::nullopt;
   }
+  add(kImagesCard, 1);
   return p.image(tight(got.data(), p.parts, p.rows, p.row_bytes));
 }
 
@@ -1777,11 +1928,16 @@ std::vector<std::pair<usize, usize>> placed_pages(std::span<const std::pair<usiz
   std::vector<std::pair<usize, usize>> ranges;
   for (usize i = 0; i < notes.size(); ++i) {
     const usize at = notes[i].memory, len = notes[i].len;
-    if (g_hooks.pager_in_arena == nullptr || !g_hooks.pager_in_arena(at, std::max<usize>(len, 1))) continue;
-    if (!live[i] || !std::any_of(chunks.begin(), chunks.end(), [&](const auto& c) {
-          return at >= c.first && at + len <= c.first + c.second;
-        }))
+    if (g_hooks.pager_in_arena == nullptr || !g_hooks.pager_in_arena(at, std::max<usize>(len, 1))) {
+      add(kOutsideArena, 1);
+      add(kOutsideBytes, len);
       continue;
+    }
+    if (!live[i] || !std::any_of(chunks.begin(), chunks.end(),
+                                 [&](const auto& c) { return at >= c.first && at + len <= c.first + c.second; })) {
+      add(kNotesUnused, 1);
+      continue;
+    }
     ranges.emplace_back(at, at + len);
   }
   std::sort(ranges.begin(), ranges.end());
@@ -1792,16 +1948,24 @@ std::vector<std::pair<usize, usize>> placed_pages(std::span<const std::pair<usiz
     else
       merged.emplace_back(a, b);
   }
+  usize noted = 0, given = 0;
   std::vector<std::pair<usize, usize>> pages;
   for (const auto& [a, b] : merged) {
+    noted += b - a;
     const usize from = (a + kSmall - 1) / kSmall * kSmall, to = b / kSmall * kSmall;
-    if (from < to) pages.emplace_back(from, to);
+    if (from < to) {
+      pages.emplace_back(from, to);
+      given += to - from;
+    }
   }
+  add(kSharedBytes, noted - given);
   return pages;
 }
 
 void given_up(u64 discarded, u64 reset_bytes, u64 refused) {
   g_given_up.fetch_add(discarded + reset_bytes, std::memory_order_relaxed);
+  add(kDiscardedBytes, discarded);
+  add(kResetBytes, reset_bytes);
   if (refused > 0) {
     premise(kNotGiven, [&] {
       return fmt("%#llx bytes of loaded textures' pages the system would not take back", ull(refused));
@@ -1811,7 +1975,44 @@ void given_up(u64 discarded, u64 reset_bytes, u64 refused) {
 
 u64 given_up_bytes() noexcept { return g_given_up.load(std::memory_order_relaxed); }
 
-void line(f64 /*frames*/) {
+void remade(u64 n) noexcept { add(kSlotsRemade, n); }
+
+void line(f64 frames) { line_at(frames, diagnostics() ? sizes() : Sizes{}); }
+
+namespace detail {
+
+void compare(const Check& check, u64 handle, std::span<const std::pair<std::pair<u32, u32>, u64>> hashes) {
+  for (const auto& [piece, hash] : hashes) {
+    const PieceHash* expected = nullptr;
+    if (check.expected) {
+      const auto it = check.expected->find(piece);
+      if (it != check.expected->end()) expected = &it->second;
+    }
+    if (expected == nullptr) {
+      add(kCheckUncompared, 1);
+      continue;
+    }
+    add(kCheckCompared, 1);
+    if (expected->hash == hash) continue;
+    add(kCheckDifferent, 1);
+    const auto kind = [](Kind k) { return k == Kind::Whole ? "Whole" : "InPlace"; };
+    const auto what = [&] {
+      return std::format(
+          "Name {{ path: {}, index: {}, first: {} }}: level {} slice {} read by handle {:#x} ({}, shifted "
+          "{}) differs from what filled the found texture there (read by a handle {}, shifted {})",
+          check.name.path, check.name.index, check.name.first, piece.first, piece.second, handle, kind(check.kind),
+          check.shifted, kind(expected->kind), expected->shifted);
+    };
+    if (g_differences.fetch_add(1, std::memory_order_relaxed) < kDifferencesSaid)
+      say(false, "kept mip textures: the check: " + what());
+    premise(kKeptDifferent, what);
+  }
+}
+
+void line_at(f64 frames, const Sizes& now) {
+  if (diagnostics()) frame_lines(frames, now);
+  // Said when a count moved since the line last said them: the counts only
+  // rise, so their sum tells.
   u64 counts[kPremises];
   u64 sum = 0;
   for (usize i = 0; i < kPremises; ++i) {
@@ -1825,8 +2026,10 @@ void line(f64 /*frames*/) {
     if (!all.empty()) all += "; ";
     all += fmt("%s %llu", kPremiseNames[i], ull(counts[i]));
   }
-  log_text(Level::Warn, kModule, "mip handles: premises found wrong since the start (each said once): " + all);
+  say(true, "mip handles: premises found wrong since the start (each said once): " + all);
 }
+
+}  // namespace detail
 
 void install() {
   resource::ResourceHooks r = resource::resource_hooks();

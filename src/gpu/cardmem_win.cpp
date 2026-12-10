@@ -210,7 +210,7 @@ void install() {
   m.cardmem_figures = [](mips::CardFigures* out) {
     const std::optional<Figures> f = figures();
     if (!f) return false;
-    *out = mips::CardFigures{f->used, f->target(), f->reserve()};
+    *out = mips::CardFigures{f->used, f->target(), f->reserve(), f->budget};
     return true;
   };
   m.cardmem_kept_dropped = [](u64 bytes) {

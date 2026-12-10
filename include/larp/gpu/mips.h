@@ -30,9 +30,12 @@
 // One lock over the handles and their buffers, taken before the registry's
 // and the queue's, never under either. The detiling runs with no lock.
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (the
-// per-frame counts and their lines, LARP_KEPT_CHECK's second read and its
-// hashes); the release has neither.
+// What the Rust's `diagnostics` feature builds (the per-frame counts and
+// their lines, LARP_KEPT_CHECK's second read of a change answered from the
+// store and the hashes it compares) is built always and kept when
+// diagnostics(): in LARP_DIAGNOSTICS builds, or as the tests set it. Their
+// callers that are not ported yet: host's periodic line (line), and
+// Host::texture_send (remade).
 //
 // What mips.rs takes from parts not ported yet (host's read-back, cardmem,
 // texheap, finals) goes through MipsHooks; the device, the submissions and
@@ -111,8 +114,8 @@ void set_levels(u64 handle, u32 first);
 // not for one whose texture was found in the store.
 [[nodiscard]] bool wants_reads(u64 handle);
 // The front end made no read of `len` bytes for a change answered from the
-// store (counted in diagnostics builds only).
-inline void not_read(u64 /*len*/) noexcept {}
+// store (counted).
+void not_read(u64 len) noexcept;
 // The destination of one read of the handle's open change: real memory of
 // `len` bytes, for the bytes the title's memory held from `offset` on. Never
 // null.
@@ -236,9 +239,12 @@ void sent(u64 handle);
 [[nodiscard]] std::vector<std::pair<usize, usize>> placed_pages(std::span<const std::pair<usize, usize>> chunks);
 void given_up(u64 discarded, u64 reset, u64 refused);
 [[nodiscard]] u64 given_up_bytes() noexcept;
-// (Counted in diagnostics builds only.)
-inline void remade(u64 /*n*/) noexcept {}
-// The periodic line: the premises found wrong, when their count changed.
+// The drain made `n` slots showing a handle again (Host::texture_send;
+// counted).
+void remade(u64 n) noexcept;
+// The periodic line, beside the allocator's: with diagnostics() the handles'
+// counts per frame (`frames` frames since the last); always the premises
+// found wrong since the start, when their count changed.
 void line(f64 frames);
 
 // Fills the mips entries of the resource and descriptor hook tables.
@@ -250,6 +256,8 @@ struct CardFigures {
   // Figures::target() and Figures::reserve().
   u64 target = 0;
   u64 reserve = 0;
+  // Figures::budget (the diagnostics' line).
+  u64 budget = 0;
 };
 
 struct MipsHooks {
@@ -318,10 +326,95 @@ struct Sizes {
   usize buffers = 0;
   usize stored = 0;
   usize kept = 0;
+  // The kept textures' bytes.
+  u64 kept_bytes = 0;
 };
 [[nodiscard]] Sizes sizes();
-// Tests: everything let go, the queue and the premises' counts with it.
+// Tests: everything let go, the queue, the premises' and the frame's counts
+// with it.
 void reset();
+
+}  // namespace detail
+
+// ---- Diagnostics ----
+
+// Whether they are kept: LARP_DIAGNOSTICS builds, or as the tests set it.
+[[nodiscard]] bool diagnostics() noexcept;
+// With diagnostics() and LARP_KEPT_CHECK=1 (read once), or as the tests set
+// it: a change answered from the store is still read and detiled as before,
+// and the hash of each piece it detiles is compared with the hash of what
+// filled the found texture there (made at its fill and carried through the
+// card copies of the levels a change keeps). The found texture is the one
+// shown all the same.
+[[nodiscard]] bool kept_check() noexcept;
+
+namespace detail {
+
+// The per-frame counts (mips.rs's constants, in its order).
+inline constexpr usize kHandedWhole = 0, kHandedInPlace = 1, kGrown = 2, kShrunk = 3, kReleased = 4, kReads = 5,
+                       kReadBytes = 6, kDetiledBytes = 7, kCardCopies = 8, kCardBytes = 9, kViews = 10,
+                       kViewsDevice = 11, kExchanged = 12, kSlotsRemade = 13, kObjectsAsked = 14, kNoUpload = 15,
+                       kNotDetiled = 16, kLoadedHanded = 17, kLoadedReleased = 18, kLoadedBytes = 19, kUnnamed = 20,
+                       kObjectsMade = 21, kImagesUpload = 22, kImagesCard = 23, kWaitUs = 24, kDiscardedBytes = 25,
+                       kResetBytes = 26, kSharedBytes = 27, kOutsideArena = 28, kOutsideBytes = 29, kNotesUnused = 30,
+                       kFromShown = 31, kFromKept = 32, kNotFound = 33, kReadsSaved = 34, kReadBytesSaved = 35,
+                       kKeptEntered = 36, kDropped = 37, kDroppedBytes = 38, kSuperseded = 39, kNotIndexed = 40,
+                       kCheckCompared = 41, kCheckDifferent = 42, kCheckUncompared = 43, kCounts = 44;
+// Count `i` rises by `n` (kept with diagnostics()).
+void add(usize i, u64 n) noexcept;
+// Count `i` since the last line (tests).
+[[nodiscard]] u64 frame_count(usize i) noexcept;
+// Every count back to 0 (reset()'s).
+void reset_counts() noexcept;
+
+// What names a mip handle's texture: its content and the first title level
+// it holds.
+struct Name {
+  u32 path = 0;
+  u32 index = 0;
+  u32 first = 0;
+  friend constexpr auto operator<=>(const Name&, const Name&) = default;
+};
+// With kept_check(): a hash of the detiled bytes of each (level, slice) piece
+// of a texture, with the kind and `shifted` of the handle whose read brought
+// it.
+struct PieceHash {
+  u64 hash = 0;
+  Kind kind = Kind::Whole;
+  bool shifted = false;
+  friend constexpr bool operator==(const PieceHash&, const PieceHash&) = default;
+};
+using Hashes = std::map<std::pair<u32, u32>, PieceHash>;
+// A read made only for kept_check(), as compare() takes it: the found
+// texture's name and what filled it, and the handle's kind and `shifted`.
+struct Check {
+  Name name;
+  Kind kind = Kind::Whole;
+  bool shifted = false;
+  std::shared_ptr<const Hashes> expected;
+};
+// The pieces a read for the check detiled (`hashes`, (level, slice) and hash)
+// against what filled the found texture: counted compared and different, the
+// first few said.
+void compare(const Check& check, u64 handle, std::span<const std::pair<std::pair<u32, u32>, u64>> hashes);
+// A hash of a piece detiled at `data` (its footprint's offset from there):
+// the bytes of its rows, not the rows' padding (the first eight bytes of
+// their BLAKE3, little-endian).
+[[nodiscard]] u64 piece_hash(const u8* data, const texevents::PlacedFootprint& f, u32 rows, u64 row_bytes) noexcept;
+// line() with what there is now taken as `now`.
+void line_at(f64 frames, const Sizes& now);
+// The three lines of the counts per frame (line_at's, with diagnostics()).
+void frame_lines(f64 frames, const Sizes& now);
+// Where the module's lines go: `warn` the premises', the rest at debug level
+// (the sink's, else the log's).
+void say(bool warn, std::string_view line);
+
+// Tests and refdiff: keep the diagnostics or not, check the kept textures or
+// not (none: as the build and the launch say), and where the lines go (null:
+// the log).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_kept_check(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
 
 }  // namespace detail
 

@@ -163,3 +163,11 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `mips`' diagnostics (`gpu/mips.h`, `src/gpu/mips_diag.cpp`): the 44 per-frame counts at their sites (handles
+  handed out, level sets changed, reads and bytes read or saved, bytes detiled, card copies, views, the store's
+  finds, keeps and drops, loaded handles, images, pages given up) and their three lines in `line`, and the
+  check (`LARP_KEPT_CHECK`): a change answered from the store read again, its pieces hashed and compared with
+  the hashes that filled the found texture (`Stored::hashes`, carried through the card copies). Built always
+  and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); `cardmem::figures` (now with its budget) and
+  `texheap::bytes` go through `MipsHooks` as before. `refdiff_gpu_mips_diag` compares the counts' lines,
+  `compare` and `piece_hash` with mips.rs's items as they are.

@@ -1773,6 +1773,8 @@ int gpu_mvfg_run(int argc, char** argv);
 int gpu_slfg_init_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_indirect.cpp: draw.rs's State::execute_indirect; -1 where the mode is not its.
 int gpu_draw_indirect_run(int argc, char** argv);
+// tools/refdiff_gpu_mips_diag.cpp: mips.rs's diagnostics; -1 where the mode is not its.
+int gpu_mips_diag_run(int argc, char** argv);
 
 int gpu_run(int argc, char** argv) {
   if (const int mem = gpu_mem_run(argc, argv); mem >= 0) return mem;
@@ -1874,6 +1876,7 @@ int gpu_run(int argc, char** argv) {
   if (const int rt_a12 = gpu_rt_show_run(argc, argv); rt_a12 >= 0) return rt_a12;
   if (const int rt_a13 = gpu_rt_jobs_run(argc, argv); rt_a13 >= 0) return rt_a13;
   if (const int indirect_a1 = gpu_indirect_run(argc, argv); indirect_a1 >= 0) return indirect_a1;
+  if (const int mips_diag = gpu_mips_diag_run(argc, argv); mips_diag >= 0) return mips_diag;
   if (argc >= 3 && std::strcmp(argv[1], "gpu-leaves") == 0) return gpu_leaves_cases(std::strtoull(argv[2], nullptr, 10));
   if (argc >= 3 && std::strcmp(argv[1], "gpu-barriers") == 0)
     return gpu_barriers_cases(std::strtoull(argv[2], nullptr, 10));
