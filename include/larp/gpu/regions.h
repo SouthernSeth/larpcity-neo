@@ -28,9 +28,12 @@
 // `log`; what went through title memory where the GPU owns it (`refused`);
 // and the reads of title memory inside taken buffers (`stale_read`).
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (`log_pool`,
-// `wc_heap_parts`, `base_of`, `describe`, the note to `finals`).
-// `shadow::owned_copies` goes through `RegionsHooks`.
+// Of what only the Rust's `diagnostics` feature builds, `log_pool` (the alias
+// pool's line, and its dump with LARP_ALIAS_POOL_DUMP=1) is here, built always
+// and kept when `diagnostics()` (LARP_DIAGNOSTICS builds, or as the tests set
+// it). Not ported: `wc_heap_parts`, `base_of`, `describe`, the note to
+// `finals`. `shadow::owned_copies`, and for `log_pool` `shadow::owned_in` and
+// resource.rs's names of texture kinds, go through `RegionsHooks`.
 #pragma once
 
 #include <array>
@@ -40,7 +43,10 @@
 #include <optional>
 #include <shared_mutex>
 #include <source_location>
+#include <span>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -72,12 +78,28 @@ enum class Refused : u8 {
 
 using Range = std::pair<usize, usize>;
 
+// A host copy of memory the GPU owns, as shadow.rs's `owned_in` lists it: its
+// title memory (start, length) and whether it is a window outside buffers.
+struct OwnedCopy {
+  u64 start = 0;
+  u64 len = 0;
+  bool window = false;
+  friend bool operator==(const OwnedCopy&, const OwnedCopy&) = default;
+};
+
 // What shadow.rs gives: the host copies alive in the card's memory, their
 // bytes, and how many of them are windows outside buffers.
 struct RegionsHooks {
   std::array<u64, 3> (*owned_copies)() = nullptr;
+  // Diagnostics (`log_pool`): shadow::owned_in, the copies of memory the GPU
+  // owns that start in `[from, to)` and are not taken buffers', each once
+  // (null: none); and resource.rs's KINDS, the name of a kind of texture
+  // (null: "kind <n>").
+  std::vector<OwnedCopy> (*owned_in)(u64 from, u64 to) = nullptr;
+  std::string_view (*texture_kind)(usize kind) = nullptr;
 };
 void set_regions_hooks(const RegionsHooks& hooks) noexcept;
+[[nodiscard]] RegionsHooks regions_hooks() noexcept;
 
 // A 64 KiB page of title memory that shows a physical page: its address and
 // that page as two numbers, the same for one physical page at every address
@@ -88,8 +110,8 @@ struct MappedPage {
   friend bool operator==(const MappedPage&, const MappedPage&) = default;
 };
 // What the hle layer, which maps the title's physical pages, says is mapped
-// in `[from, to)` now; false, with nothing listed, where it cannot say now
-// without waiting.
+// in `[from, to)` now, appended to `out`; false, with nothing listed, where it
+// cannot say now without waiting.
 using MappedPages = bool (*)(usize from, usize to, std::vector<MappedPage>& out);
 // The hle layer gives the way to ask; the first one given stays.
 void mapped_pages_from(MappedPages pages) noexcept;
@@ -206,6 +228,22 @@ struct StaleReader {
 // Logs the counts per frame, the reservations with most bytes read first,
 // and once the whole table.
 void log(f64 frames);
+
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+// Logs what the alias pool's reservation holds on the card and in physical
+// pages: the host copies of buffers and windows in it (the `owned_in` hook),
+// of textures in it (`textures`: each one's title memory, start and end, and
+// its host copy's bytes, from resource's census), and the physical pages the
+// title mapped under it (`mapped_pages_from`): how many distinct ones, how
+// many of its addresses show one, and which of them lie under a host copy. With LARP_ALIAS_POOL_DUMP=1, also a line for each
+// resource of the pool (`all`: every texture whose object lies in it, with its
+// host copy's bytes or 0 and its kind; and the buffers' host copies) with the
+// physical pages under it as numbers of this dump's own (runs `a-b`).
+void log_pool(std::span<const std::tuple<usize, usize, u64>> textures,
+              std::span<const std::tuple<usize, usize, u64, usize>> all);
 
 namespace detail {
 
@@ -353,8 +391,17 @@ void publish_graphics_heap(RangeSnapshot<kHeapInline>& snapshot, const std::vect
 // The counts of the reservation at `[base, base + len)`, or of memory in no
 // reservation (`len == 0`), as they stand.
 [[nodiscard]] std::array<u64, kCounts> counts_of(usize base, usize len);
-// Everything back to the start (tests).
+// Everything back to the start, the hle layer's way to ask what is mapped
+// too (tests).
 void reset();
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), dump the pool or not (none: LARP_ALIAS_POOL_DUMP decides, read
+// once), and where `log_pool`'s lines go (null: the log).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_pool_dump(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+// The way to ask the hle layer gave (`mapped_pages_from`), or null.
+[[nodiscard]] MappedPages mapped_pages() noexcept;
 
 inline usize saturating_end(usize at, usize len) noexcept { return len > ~usize{0} - at ? ~usize{0} : at + len; }
 

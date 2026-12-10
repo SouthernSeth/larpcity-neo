@@ -163,3 +163,11 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `regions`' diagnostics, `log_pool` (`gpu/regions.h`, `src/gpu/regions_diag.cpp`): the alias pool's line
+  (its reservations, the host copies of buffers, windows and textures in it, the physical pages mapped under
+  it: how many distinct, how many shared, which lie under a copy) and its dump with
+  `LARP_ALIAS_POOL_DUMP=1` (each resource of the pool with its physical pages as runs of the dump's own
+  numbers). Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); `shadow::owned_in` and
+  `resource`'s names of texture kinds go through `RegionsHooks`, the pages through `mapped_pages_from`.
+  Its caller, copystat.rs's memory line with `resource`'s census, is not ported. `refdiff_gpu_regions_diag`
+  compares it with regions.rs as it is.

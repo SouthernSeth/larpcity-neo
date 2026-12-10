@@ -1586,6 +1586,8 @@ int gpu_copy_run(int argc, char** argv);
 int gpu_wide_run(int argc, char** argv);
 // tools/refdiff_gpu_lookup.cpp: shadow.rs's lookup of title buffers' copies; -1 where the mode is not its.
 int gpu_lookup_run(int argc, char** argv);
+// tools/refdiff_gpu_regions_diag.cpp: regions.rs's diagnostics (log_pool); -1 where the mode is not its.
+int gpu_regions_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_host_runs.cpp: host.rs's copy queue runs; -1 where the mode is not its.
 int gpu_host_runs_run(int argc, char** argv);
 // tools/refdiff_gpu_host_pure.cpp: host.rs's pure helpers; -1 where the mode is not its.
@@ -1779,6 +1781,7 @@ int gpu_run(int argc, char** argv) {
   if (const int copies = gpu_copy_run(argc, argv); copies >= 0) return copies;
   if (const int wide = gpu_wide_run(argc, argv); wide >= 0) return wide;
   if (const int lookup = gpu_lookup_run(argc, argv); lookup >= 0) return lookup;
+  if (const int regions_diag = gpu_regions_diag_run(argc, argv); regions_diag >= 0) return regions_diag;
   if (const int host_runs = gpu_host_runs_run(argc, argv); host_runs >= 0) return host_runs;
   if (const int host_pure = gpu_host_pure_run(argc, argv); host_pure >= 0) return host_pure;
   if (const int host_retire = gpu_host_retire_run(argc, argv); host_retire >= 0) return host_retire;

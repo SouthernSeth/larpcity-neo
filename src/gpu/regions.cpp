@@ -606,6 +606,7 @@ void reset() {
   g_any_taken.store(false, std::memory_order_release);
   for (auto& v : g_taken_now) v.store(0, kRelaxed);
   g_pool_placements.store(0, kRelaxed);
+  g_mapped_pages.store(nullptr, std::memory_order_release);
   g_reserved.store(0, kRelaxed);
   for (auto& v : g_refused) v.store(0, kRelaxed);
   g_window_reads_taken.store(0, kRelaxed);
@@ -617,11 +618,18 @@ void reset() {
   g_table_said.store(0, kRelaxed);
 }
 
+MappedPages mapped_pages() noexcept { return g_mapped_pages.load(std::memory_order_acquire); }
+
 }  // namespace detail
 
 void set_regions_hooks(const RegionsHooks& hooks) noexcept {
   const std::lock_guard guard(g_hooks_lock);
   g_hooks = hooks;
+}
+
+RegionsHooks regions_hooks() noexcept {
+  const std::lock_guard guard(g_hooks_lock);
+  return g_hooks;
 }
 
 void mapped_pages_from(MappedPages pages) noexcept {

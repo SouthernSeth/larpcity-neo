@@ -191,6 +191,7 @@ target_sources(larp_gpu PRIVATE src/gpu/output_mode.cpp src/gpu/dof.cpp src/gpu/
   $<$<PLATFORM_ID:Windows>:src/gpu/texevents_registry_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/texevents_objects_win.cpp>
   src/gpu/shadow.cpp
+  src/gpu/regions_diag.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/mips_win.cpp>
   src/gpu/regions.cpp src/gpu/bufobj.cpp src/gpu/shadow_table.cpp src/gpu/shadow_copy.cpp
   src/gpu/shadow_lookup.cpp)
@@ -619,7 +620,7 @@ if(LARP_TESTS)
     tests/unit/gpu/barriers_test.cpp tests/unit/gpu/hudless_test.cpp
     tests/unit/gpu/descriptor_stage_test.cpp tests/unit/gpu/texevents_test.cpp
     tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/shadow_test.cpp
-    tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp
+    tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp tests/unit/gpu/regions_diag_test.cpp
     tests/unit/gpu/bufobj_test.cpp tests/unit/gpu/shadow_table_test.cpp
     tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp)
   # larp-gpu: host.rs.
@@ -1055,6 +1056,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_regions COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-regions -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_regions_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_regions_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # regions.rs's diagnostics: log_pool, the alias pool's line and its dump, 500 cases each
+  # (tools/refdiff_gpu_regions_diag.cpp; refdiff-rs runs regions.rs as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_regions_diag.cpp)
+  add_test(NAME refdiff_gpu_regions_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-regions-diag -DARGS=500
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_regions_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_regions_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   add_test(NAME refdiff_gpu_bufobj COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-bufobj -DARGS=2000
