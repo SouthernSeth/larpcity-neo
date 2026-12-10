@@ -159,6 +159,7 @@ larp_library(larp_gpu
   src/gpu/pix.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/queue_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/list_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/list_diag.cpp>
   src/gpu/query.cpp
   src/gpu/formats.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_record_win.cpp>
@@ -589,6 +590,7 @@ if(LARP_TESTS)
     tests/unit/gpu/residency_test.cpp
     tests/unit/gpu/queue_test.cpp
     tests/unit/gpu/list_test.cpp
+    tests/unit/gpu/list_diag_test.cpp
     tests/unit/gpu/pipeline_test.cpp
     tests/unit/gpu/query_test.cpp
     tests/unit/gpu/resource_test.cpp
@@ -1410,6 +1412,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_indirect COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-indirect -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_indirect_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_indirect_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # list.rs's diagnostics: the ops and capture lines, what they tell copystat, barriers, regions, texture, writers
+  # and the pipeline, the DispatchX line and the counts (tools/refdiff_gpu_list_diag.cpp; refdiff-rs runs the
+  # release's list.rs items as they are).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_list_diag.cpp)
+  add_test(NAME refdiff_gpu_list_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-list-diag -DARGS=1500
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_list_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_list_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # fsrfg.rs (tools/refdiff_gpu_fsrfg.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_fsrfg.cpp)

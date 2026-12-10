@@ -163,3 +163,12 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `list`'s diagnostics (`gpu/list.h`, `src/gpu/list_diag.cpp`, `src/gpu/list_win.cpp`): the ops lines of the
+  copies, clears and resolves, the capture's lines of the clears, value waits and value writes, what the list
+  tells `copystat`, `passrec`, `texture`, `regions`, `barriers` (`other_barrier`, `sync_seen`,
+  `title_ordered_indirect`) and the pipeline, the `DispatchX` calls by flags and their report line, the counts
+  of draws and dispatches (`take_counts`) and `host_parts`. Built always and kept when `diagnostics()`
+  (`LARP_DIAGNOSTICS`); what the modules not here are told goes through `ListHooks`. Not ported: the counts of
+  `ValueWait::met` (the wait is `queue.h`'s), the caller's place `uses` passes on, and the root views told to
+  `writers` (a port of writers.rs wires those in). `refdiff_gpu_list_diag` compares them with list.rs's items
+  as they are.

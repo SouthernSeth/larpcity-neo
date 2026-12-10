@@ -18,12 +18,27 @@
 // there is no host device: lists have no host side and record nothing, as
 // the Rust does without one.
 //
-// Not ported: what the Rust builds only with its `diagnostics` feature (the
-// capture's lines, pass recorder, copy statistics, the DispatchX line, the
-// write counts of queues.rs, `host_parts`) and Tracy's thread name.
+// What the Rust builds only with its `diagnostics` feature is built always
+// and kept when `diagnostics()` (LARP_DIAGNOSTICS builds, or as the tests set
+// it): the ops lines of the copies, clears and resolves (HostList::note_op,
+// note_read) and the capture's lines of the clears, value waits and value
+// writes; the copy statistics, the pass recorder's clears, the uses of title
+// textures, the copies on the card counted by regions, the title's syncs and
+// barriers told to barriers, the indirect signatures the pipeline notes; the DispatchX calls by their flags and the
+// report's line of them; the counts of draws and dispatches (take_counts);
+// and host_parts. What they ask of parts that are not there goes through
+// ListHooks. The places of the title's bottom-of-pipe writes go to
+// queues::write, as in every build.
+//
+// Not ported: the counts of ValueWait::met (copystat's wait checks and their
+// time; the wait is queue.h's), the caller's place that `uses` passes on with
+// diagnostics (track_caller; HostList::uses takes none here), the root views
+// told to writers.rs (writers::view, which a port of writers.rs wires in
+// itself), and Tracy's thread name.
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -31,6 +46,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -248,6 +264,9 @@ enum class Who : u8 { CopySource, CopyDest };
 // A title buffer's host copy (shadow.rs's Shadow), shared; opaque here.
 using Shadow = std::shared_ptr<const void>;
 
+// copystat.rs's C: the counters list.rs moves (diagnostics).
+enum class CopyStat : u8 { HostListsNotRun, HostListsOver, WaitsForBuffers, WaitsForGroups };
+
 // Each is named for the Rust function it stands for; null: the part is not
 // there. A HostList or RecordState handed out by a hook is let go through the
 // `drop` hook that was set when it was made.
@@ -387,6 +406,31 @@ struct ListHooks {
   void (*framewaits_happened_draw)() = nullptr;                 // framewaits::happened(Then::Draw)
   // dlssfg::discard_recording(list): at the list's reset and at its end.
   void (*dlssfg_discard_recording)(This list) = nullptr;
+  // --- Diagnostics: called only when diagnostics() ---
+  // copystat::add, and copystat::recorded: a call of the title's ran on the
+  // draw state from `started` until now (with_state).
+  void (*copystat_add)(CopyStat c, u64 n) = nullptr;
+  void (*copystat_recorded)(std::chrono::steady_clock::time_point started) = nullptr;
+  // HostList::note_op: a line of the captured frame's listing, made only when
+  // the capture takes it; note_read: the same of a command that reads `range`
+  // (a GPU address and bytes).
+  void (*host_list_note_op)(const HostList* list, const std::function<std::string()>& line) = nullptr;
+  void (*host_list_note_read)(const HostList* list, const std::function<std::string()>& line,
+                              std::pair<u64, u64> range) = nullptr;
+  // capture::op(list, line), the list named by the host list's address; and
+  // passrec::clear(list, resource, what).
+  void (*capture_op)(usize list, const std::function<std::string()>& line) = nullptr;
+  void (*passrec_clear)(const HostList* list, usize resource, const std::function<std::string()>& what) = nullptr;
+  void (*regions_on_card)(usize dst, usize src, usize len) = nullptr;
+  // texture::title_written(host texture) and texture::used(title texture).
+  bool (*texture_title_written)(ID3D12Resource* texture) = nullptr;
+  void (*texture_used)(This resource) = nullptr;
+  // barriers::other_barrier, sync_seen and title_ordered_indirect.
+  void (*barriers_other_barrier)(const HostList* list) = nullptr;
+  void (*barriers_sync_seen)(const HostList* list, bool cache, u32 flags, u32 control,
+                             std::string_view recorded) = nullptr;
+  void (*barriers_title_ordered_indirect)(const HostList* list) = nullptr;
+  void (*pipeline_note_why)(std::string why) = nullptr;
 };
 void set_list_hooks(const ListHooks& hooks) noexcept;
 [[nodiscard]] ListHooks list_hooks() noexcept;
@@ -394,6 +438,24 @@ void set_list_hooks(const ListHooks& hooks) noexcept;
 // Installs the lists into the queues (QueueHooks' list entries), keeping the
 // other hooks.
 void install() noexcept;
+
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+// The host lists a title list was recorded into, as the addresses the host
+// knows them by (their command lists): its earlier parts, then the one it
+// records in. None without diagnostics.
+[[nodiscard]] std::vector<usize> host_parts(This self);
+// A DispatchX call with USE_THREAD_DIMENSIONS goes to the host: the threads
+// it asked for and the groups dispatched for it (draw's).
+void note_dispatch_x(u64 threads, u64 groups) noexcept;
+// The report's line of DispatchX calls by flags, per frame; the counts start
+// again.
+void dispatch_x_line(f64 frames);
+// Draws (any kind, mesh and indirect included) and compute dispatches
+// recorded since the last call (kept with diagnostics).
+[[nodiscard]] std::pair<u64, u64> take_counts() noexcept;
 
 namespace detail {
 // The most host lists kept idle, and the most upload memory they may keep
@@ -405,8 +467,23 @@ inline constexpr u64 kIdleMostBytes = u64{256} << 20;
 [[nodiscard]] std::pair<usize, u64> idle() noexcept;
 [[nodiscard]] usize spare_states() noexcept;
 // Tests: lets the idle host lists and spare states go, forgets the memory
-// value waits have named, and zeroes the counts.
+// value waits have named, and zeroes the counts (the diagnostics' too).
 void reset() noexcept;
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), and where the report's line goes (null: the log).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+// Rust's `{}` (Display) of an f32, and `{:?}` of four of them.
+[[nodiscard]] std::string display_f32(f32 v);
+[[nodiscard]] std::string debug_f32x4(const std::array<f32, 4>& v);
+// The Rust's `{:?}` of an Option<D3D12_BOX> (the title's box or null) and of
+// an Option<PlacedFootprint> (`some`: Some).
+[[nodiscard]] std::string debug_box(const std::array<u32, 6>* box);
+[[nodiscard]] std::string debug_footprint(bool some, const resource::PlacedFootprint& footprint);
+// The DispatchX calls counted since the last line, by flags (tests).
+[[nodiscard]] std::vector<std::pair<u32, u64>> dispatch_x_counts();
+// The diagnostics' counts back to zero (reset does this too).
+void reset_diagnostics() noexcept;
 }  // namespace detail
 
 }  // namespace larp::gpu::list

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <format>
@@ -17,9 +18,17 @@
 #include "larp/gpu/device.h"
 #include "larp/gpu/perf_flags.h"
 #include "larp/gpu/pix.h"
+#include "larp/gpu/queues.h"
 #include "larp/gpu/signature.h"
 
 namespace larp::gpu::list {
+namespace detail {
+// list_diag.cpp's counts.
+void count_draw_diag() noexcept;
+void count_dispatch_diag() noexcept;
+void count_dispatch_x(u32 flags);
+}  // namespace detail
+
 namespace {
 
 using queue::ValueWait;
@@ -43,6 +52,31 @@ bool host_there() {
   const auto f = hooks().host;
   return f != nullptr && f();
 }
+
+// ---- Diagnostics' calls out, each made only when diagnostics() ----
+
+void copystat_add(CopyStat c, u64 n) {
+  if (const auto f = hooks().copystat_add) f(c, n);
+}
+// HostList::note_op: made only when the capture takes it.
+void note_op(const HostList* list, const std::function<std::string()>& line) {
+  if (const auto f = hooks().host_list_note_op) f(list, line);
+}
+void capture_op(const HostList* list, const std::function<std::string()>& line) {
+  if (const auto f = hooks().capture_op) f(reinterpret_cast<usize>(list), line);
+}
+void on_card(usize dst, usize src, usize len) {
+  if (const auto f = hooks().regions_on_card) f(dst, src, len);
+}
+// A source the title fills holds what its statements put there: a use
+// before any, counted (texture::title_written, texture::used).
+void title_use(ID3D12Resource* texture, This resource) {
+  const ListHooks& h = hooks();
+  if (h.texture_title_written != nullptr && h.texture_title_written(texture) && h.texture_used != nullptr)
+    h.texture_used(resource);
+}
+// The Rust's `{:?}` of a title object's pointer.
+std::string ptr_text(This p) { return std::format("{:#x}", reinterpret_cast<uptr>(p)); }
 
 // A reference to a host object, released when this goes.
 template <class T>
@@ -446,6 +480,7 @@ Host spare_list() {
 
 void recycle_lists(std::vector<Detached> lists, std::span<const usize> ran) {
   Pools& p = pools();
+  const bool diag = diagnostics();
   if (perf_flags::opt_list_reuse()) {
     // The two pools' locks are taken once each for the whole submission, not
     // once or twice a list.
@@ -465,8 +500,14 @@ void recycle_lists(std::vector<Detached> lists, std::span<const usize> ran) {
         states.push_back(std::move(d.state));
       }
       d.uploads.clear();
-      if (std::find(ran.begin(), ran.end(), i) == ran.end()) continue;
-      if (projected >= detail::kIdleMostLists) continue;
+      if (std::find(ran.begin(), ran.end(), i) == ran.end()) {
+        if (diag) copystat_add(CopyStat::HostListsNotRun, 1);
+        continue;
+      }
+      if (projected >= detail::kIdleMostLists) {
+        if (diag) copystat_add(CopyStat::HostListsOver, 1);
+        continue;
+      }
       hl::release(d.host.get());
       const u64 bytes = hl::scratch_kept(d.host.get());
       to_idle.emplace_back(std::move(d.host), bytes);
@@ -485,6 +526,8 @@ void recycle_lists(std::vector<Detached> lists, std::span<const usize> ran) {
         if (p.idle.size() < detail::kIdleMostLists && p.idle_bytes + bytes <= detail::kIdleMostBytes) {
           p.idle.emplace_back(std::move(host), bytes);
           p.idle_bytes += bytes;
+        } else if (diag) {
+          copystat_add(CopyStat::HostListsOver, 1);
         }
       }
     }
@@ -501,10 +544,16 @@ void recycle_lists(std::vector<Detached> lists, std::span<const usize> ran) {
       if (p.spare.size() < detail::kIdleMostLists) p.spare.push_back(std::move(state));
     }
     d.uploads.clear();
-    if (std::find(ran.begin(), ran.end(), i) == ran.end()) continue;
+    if (std::find(ran.begin(), ran.end(), i) == ran.end()) {
+      if (diag) copystat_add(CopyStat::HostListsNotRun, 1);
+      continue;
+    }
     {
       std::lock_guard idle_lock(p.idle_mu);
-      if (p.idle.size() >= detail::kIdleMostLists) continue;
+      if (p.idle.size() >= detail::kIdleMostLists) {
+        if (diag) copystat_add(CopyStat::HostListsOver, 1);
+        continue;
+      }
     }
     // As the title's reset does: what the list kept for its commands goes;
     // and its allocators' leases.
@@ -514,6 +563,8 @@ void recycle_lists(std::vector<Detached> lists, std::span<const usize> ran) {
     if (p.idle.size() < detail::kIdleMostLists && p.idle_bytes + bytes <= detail::kIdleMostBytes) {
       p.idle.emplace_back(std::move(d.host), bytes);
       p.idle_bytes += bytes;
+    } else if (diag) {
+      copystat_add(CopyStat::HostListsOver, 1);
     }
   }
 }
@@ -785,9 +836,15 @@ template <class F>
 void with_state(This self, F&& f) {
   const HostList* const list = host_list(self);
   if (list == nullptr) return;
+  const bool diag = diagnostics();
+  const auto started = diag ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   List& l = list_of(self);
-  std::lock_guard lock(l.state_mu);
-  f(list, l.state.get());
+  {
+    std::lock_guard lock(l.state_mu);
+    f(list, l.state.get());
+  }
+  if (diag)
+    if (const auto g = hooks().copystat_recorded) g(started);
 }
 
 // `pipeline` is the list's initial pipeline (null: none), bound until the
@@ -928,9 +985,14 @@ u32 barrier(This self, u32 count, const Barrier* barriers) {
     const bool buffers = std::any_of(given.begin(), given.end(), [](const Barrier& b) {
       return b.kind != 1 && b.first != nullptr && resource::buffer_bytes(b.first).has_value();
     });
-    if (buffers) host.push_back(kUavBarrier);
+    if (buffers) {
+      host.push_back(kUavBarrier);
+      if (diagnostics()) copystat_add(CopyStat::WaitsForBuffers, 1);
+    }
     if (!host.empty()) {
       hl::noted_barrier(list);
+      if (diagnostics())
+        if (const auto f = hooks().barriers_other_barrier) f(list);
       // The same layout; borrowed resource pointers, never released through
       // this array.
       if (ID3D12GraphicsCommandList* const commands = hl::commands(list))
@@ -1016,6 +1078,19 @@ bool copy_owned(const HostList* list, u64 dst, u64 src, u64 len) {
   shadow_gpu_writes(to, list, dst, len);
   const u64 at = shadow_offset(from, src);
   const u64 into = shadow_offset(to, dst);
+  if (diagnostics()) {
+    if (owned_side) {
+      on_card(dst_at, src_at, n);
+      note_op(list, [&] {
+        return std::format("title copy {:#x} -> {:#x} ({:#x} bytes) on the card, memory the GPU owns", src, dst, len);
+      });
+    } else {
+      note_op(list, [&] {
+        return std::format("title copy {:#x} -> {:#x} ({:#x} bytes) on the card, from a buffer object's copy", src, dst,
+                           len);
+      });
+    }
+  }
   barriers_wait(list, Wait::CopyBefore);
   ID3D12GraphicsCommandList* const commands = hl::commands(list);
   // An open list; the ranges lie in the live buffers (checked above), which
@@ -1082,9 +1157,14 @@ void copy_resource(This self, This dst, This src) {
   ID3D12Resource* const from = resource::host_resource(src);
   if (to != nullptr && from != nullptr) {
     if (unlike(dst, src)) return;
+    // A source the title fills holds what its statements put there
+    // (diagnostics: a use before any, counted).
+    const bool diag = diagnostics();
+    if (diag) title_use(from, src);
     uses(list, dst, kCopyDest);
     uses(list, src, kCopySource);
     texture_host_written(dst);
+    if (diag) note_op(list, [&] { return std::format("copy resource {} to {}", ptr_text(src), ptr_text(dst)); });
     // An open list and live textures.
     if (ID3D12GraphicsCommandList* const commands = hl::commands(list)) commands->CopyResource(to, from);
     return;
@@ -1115,6 +1195,7 @@ std::optional<std::pair<Ref<ID3D12Resource>, u64>> owned_footprint_source(const 
     return std::nullopt;
   }
   shadow_refresh(shadow, list, data, bytes, Who::CopySource);
+  if (diagnostics()) on_card(0, static_cast<usize>(data), static_cast<usize>(bytes));
   const u64 at = shadow_offset(shadow, data);
   barriers_wait(list, Wait::CopyBefore);
   ID3D12Resource* const copy = shadow_buffer(shadow);
@@ -1184,7 +1265,10 @@ const char* read_back(const HostList* list, const CopyLocation& dst, u32 x, u32 
     }
     shadow_refresh(copy, list, data_at, bytes, Who::CopyDest);
     shadow_gpu_writes(copy, list, data_at, bytes);
+    const bool diag = diagnostics();
+    if (diag) on_card(static_cast<usize>(data_at), 0, static_cast<usize>(bytes));
     title.offset = shadow_offset(copy, data_at);
+    if (diag) title_use(texture, src.resource);
     uses(list, src.resource, kCopySource);
     CopyLocation from = src;
     from.resource = as_this(texture);
@@ -1203,12 +1287,20 @@ const char* read_back(const HostList* list, const CopyLocation& dst, u32 x, u32 
   const ListHooks& h = hooks();
   Ref<ID3D12Resource> buffer(h.host_read_back_buffer != nullptr ? h.host_read_back_buffer(size) : nullptr);
   if (!buffer) return "no read-back buffer";
+  const bool diag = diagnostics();
+  if (diag) title_use(texture, src.resource);
   uses(list, src.resource, kCopySource);
   CopyLocation from = src;
   from.resource = as_this(texture);
   CopyLocation to = dst;
   to.resource = as_this(buffer.get());
   to.footprint = footprint;
+  if (diag)
+    note_op(list, [&] {
+      return std::format("read back of {} sub {} into buffer {}+{:#x}: {} rows of {} bytes", ptr_text(src.resource),
+                         static_cast<u32>(src.footprint.offset), ptr_text(dst.resource), dst.footprint.offset, rows,
+                         row);
+    });
   // An open list; both locations in the host's layout, naming a live texture
   // and our buffer, which the list keeps until it is reset; the box is the
   // title's.
@@ -1259,6 +1351,9 @@ void copy_texture_region(This self, const CopyLocation* dst_at, u32 x, u32 y, u3
   if (unlike(dst.resource, src.resource)) return;
   CopyLocation from = src;
   Ref<ID3D12Resource> upload;  // keeps the source alive while this call records it
+  const bool diag = diagnostics();
+  // Diagnostics: the GPU address and bytes the copy reads, from a buffer.
+  std::optional<std::pair<u64, u64>> read;
   if (src.kind == kFootprint) {
     const auto bytes = src.footprint.bytes();
     if (!host_there() || !bytes) return;
@@ -1284,9 +1379,11 @@ void copy_texture_region(This self, const CopyLocation* dst_at, u32 x, u32 y, u3
     }
     from.resource = as_this(upload.get());
     from.footprint.offset = offset;
+    if (diag && upload) read = std::pair(upload.get()->GetGPUVirtualAddress() + offset, *bytes);
   } else {
     ID3D12Resource* const texture = resource::host_resource(src.resource);
     if (texture == nullptr) return;
+    if (diag) title_use(texture, src.resource);
     uses(list, src.resource, kCopySource);
     from.resource = as_this(texture);
   }
@@ -1294,6 +1391,21 @@ void copy_texture_region(This self, const CopyLocation* dst_at, u32 x, u32 y, u3
   texture_host_written(dst.resource);
   CopyLocation to_location = dst;
   to_location.resource = as_this(to);
+  if (diag) {
+    const auto text = [&] {
+      // A live texture; the box is the title's or null.
+      const D3D12_RESOURCE_DESC d = to->GetDesc();
+      return std::format("copy to {} {}x{} f{} sub/kind {} at {},{},{} from {} kind {} footprint {} box {}",
+                         ptr_text(dst.resource), d.Width, d.Height, static_cast<i32>(d.Format), dst.kind, x, y, z,
+                         ptr_text(src.resource), src.kind,
+                         detail::debug_footprint(src.kind == kFootprint, src.footprint), detail::debug_box(source_box));
+    };
+    if (read) {
+      if (const auto f = hooks().host_list_note_read) f(list, text, *read);
+    } else {
+      note_op(list, text);
+    }
+  }
   // An open list; both locations in the host's layout, naming live
   // resources; the box is the title's (same layout).
   if (ID3D12GraphicsCommandList* const commands = hl::commands(list))
@@ -1318,6 +1430,8 @@ void resolve(This self, This dst, u32 dst_sub, This src, u32 src_sub, u32 format
   uses(list, dst, kResolveDest);
   uses(list, src, kResolveSource);
   texture_host_written(dst);
+  if (diagnostics())
+    note_op(list, [&] { return std::format("resolve {} to {} format {}", ptr_text(src), ptr_text(dst), format); });
   ID3D12GraphicsCommandList* const commands = hl::commands(list);
   if (commands == nullptr) return;
   // An open list and live textures; the region is inside both.
@@ -1354,6 +1468,17 @@ void clear_rtv(This self, u64 handle, const std::array<f32, 4>* color, u32 count
   // The title passes four floats (null is tolerated).
   if (color == nullptr) return;
   const bool some = count > 0 && rects != nullptr;
+  if (diagnostics()) {
+    capture_op(list, [&] {
+      // A live resource.
+      const D3D12_RESOURCE_DESC d = texture->GetDesc();
+      return std::format("clear colour of {:#x} {}x{} f{} to {}, {} rectangles", reinterpret_cast<uptr>(record),
+                         d.Width, d.Height, static_cast<i32>(d.Format), detail::debug_f32x4(*color), count);
+    });
+    if (const auto f = hooks().passrec_clear)
+      f(list, reinterpret_cast<usize>(record),
+        [&] { return std::format("colour to {}, {} rectangles", detail::debug_f32x4(*color), count); });
+  }
   constexpr u32 kRenderTarget = 0x4;
   const usize rtv = h.host_rtv != nullptr ? h.host_rtv(0, texture, has_desc ? &desc : nullptr) : 0;
   // An open list, a fresh view of a live texture.
@@ -1378,6 +1503,20 @@ void clear_dsv(This self, u64 handle, u32 flags, f32 depth, u8 stencil, u32 coun
   ID3D12Resource* const texture = resource::host_resource(record);
   if (texture == nullptr || !host_there()) return;
   const bool some = count > 0 && rects != nullptr;
+  if (diagnostics()) {
+    capture_op(list, [&] {
+      // A live resource.
+      const D3D12_RESOURCE_DESC d = texture->GetDesc();
+      return std::format("clear depth of {:#x} {}x{} f{} flags {:#x} to {} stencil {}, {} rectangles",
+                         reinterpret_cast<uptr>(record), d.Width, d.Height, static_cast<i32>(d.Format), flags,
+                         detail::display_f32(depth), stencil, count);
+    });
+    if (const auto f = hooks().passrec_clear)
+      f(list, reinterpret_cast<usize>(record), [&] {
+        return std::format("depth flags {:#x} to {} stencil {}, {} rectangles", flags, detail::display_f32(depth),
+                           stencil, count);
+      });
+  }
   constexpr u32 kDepthWrite = 0x10;
   uses(list, record, kDepthWrite);
   if (resource::depth_and_unordered(record)) resource::g_depth_unordered[2].fetch_add(1, std::memory_order_relaxed);
@@ -1410,12 +1549,15 @@ void copy_memory(This self, u64 dst, u64 src, u64 len, u32) {
 // DriverHintX(feature, value): no hints for the host.
 u64 driver_hint(This, u64, u64) { return 0; }
 
-// (The counts of draws and dispatches asked for, which only the diagnostics
-// build's line at a present reads, are not kept.)
+// Only the diagnostics' line at a present reads the counts of draws and
+// dispatches asked for (take_counts).
 void count_draw() {
+  if (diagnostics()) detail::count_draw_diag();
   if (const auto f = hooks().framewaits_happened_draw) f();
 }
-void count_dispatch() {}
+void count_dispatch() {
+  if (diagnostics()) detail::count_dispatch_diag();
+}
 
 // COMPUTE_DISPATCH_INITIATOR.USE_THREAD_DIMENSIONS in DispatchX's flags: x,
 // y and z count threads, not thread groups; such a dispatch runs the groups
@@ -1428,6 +1570,7 @@ constexpr u32 kUseThreadDimensions = 1u << 5;
 // waves of 32 lanes, is the program's own.
 void dispatch_x(This self, u32 x, u32 y, u32 z, u32 flags) {
   LARP_ZONE_FINE("list: dispatch");
+  if (diagnostics()) detail::count_dispatch_x(flags);
   const bool threads = (flags & kUseThreadDimensions) != 0;
   count_dispatch();
   with_state(self, [&](const HostList* list, RecordState* s) { draw(hooks().draw_dispatch, s, list, x, y, z, threads); });
@@ -1512,14 +1655,24 @@ void set_pipeline(This self, This pipeline) {
 // texture is created. The title orders no shader write before a read with a
 // sync (it uses barriers). The cache action records nothing (the host's
 // barriers make memory visible).
-void sync_cache(This, u32, u32, u64, u64) {}
+void sync_cache(This self, u32 flags, u32 control, u64, u64) {
+  if (diagnostics())
+    if (const HostList* list = host_list(self))
+      if (const auto f = hooks().barriers_sync_seen) f(list, true, flags, control, "nothing recorded");
+}
 
 // The wait for earlier work of the pipeline syncs (sync_cache): a global
 // barrier ALL / COMMON to ALL / COMMON (barriers::sync_wait).
-void sync_wait(This self, u32, u32, u64, u64) {
+void sync_wait(This self, u32 flags, u32 control, u64, u64) {
   if (self != nullptr) list_of(self).syncs.fetch_add(1, std::memory_order_relaxed);
-  if (const HostList* list = host_list(self))
-    if (const auto f = hooks().barriers_sync_wait) f(list);
+  if (const HostList* list = host_list(self)) {
+    const ListHooks& h = hooks();
+    const bool diag = diagnostics();
+    if (diag && h.barriers_sync_seen != nullptr)
+      h.barriers_sync_seen(list, false, flags, control, "a global barrier ALL>ALL access COMMON>COMMON");
+    if (h.barriers_sync_wait != nullptr) h.barriers_sync_wait(list);
+    if (diag && h.barriers_title_ordered_indirect != nullptr) h.barriers_title_ordered_indirect(list);
+  }
 }
 
 // Reset with console flags `(allocator, pipeline, flags)`; the flags only
@@ -1774,6 +1927,15 @@ void execute_indirect(This self, This signature, u32 max, This arguments, u64 of
       ran = f != nullptr && s != nullptr && f(s, list, kind, stride, max, *address, counter);
       if (kind != kDispatch) draw(hooks().draw_queried, s, list, ran);
     });
+  } else if (diagnostics()) {
+    if (const auto f = hooks().pipeline_note_why) {
+      std::string shown = "[";
+      for (usize i = 0; i < args.size(); ++i)
+        shown += std::format("{}[{}, {}, {}, {}]", i == 0 ? "" : ", ", args[i][0], args[i][1], args[i][2], args[i][3]);
+      shown += "]";
+      f(std::format("indirect signature {}: arguments in a buffer {}, count in a buffer {}", shown, address.has_value(),
+                    count == nullptr || counter.has_value()));
+    }
   }
   if (ran) return;
   g_indirect.fetch_add(1, std::memory_order_relaxed);
@@ -1803,6 +1965,14 @@ void wait_for(This self, u64 address, u32 comparison, u64 reference, std::option
              log_arg("comparison", comparison), log_arg("reference", reference),
              log_arg("mask", mask ? std::format("Some({})", *mask) : std::string("None")),
              log_arg("met", wait.met()));
+  if (diagnostics())
+    if (const HostList* host = host_list(self))
+      capture_op(host, [&] {
+        // The Rust's `{:#x?}` of the mask: pretty, so on lines of its own.
+        const std::string shown = mask ? std::format("Some(\n    {:#x},\n)", *mask) : std::string("None");
+        return std::format("WAIT VALUE at {:#x} comparison {} reference {:#x} mask {} met {}", address, comparison,
+                           reference, shown, wait.met());
+      });
   // The list is cut here, and the wait stands before what follows.
   cut(self, wait);
 }
@@ -1882,8 +2052,15 @@ void insert_timing_marker(This, u8 opcode) {
 void barrier_groups(This self, u32 count, const u8* groups) {
   LARP_ZONE_FINE("list: barrier groups");
   if (count == 0) return;
-  if (const HostList* list = host_list(self))
-    if (const auto f = hooks().barriers_title_groups) (void)f(list, count, groups);
+  // Diagnostics: counted.
+  const bool diag = diagnostics();
+  if (diag) copystat_add(CopyStat::WaitsForGroups, 1);
+  if (const HostList* list = host_list(self)) {
+    const auto f = hooks().barriers_title_groups;
+    const bool orders = f != nullptr && f(list, count, groups);
+    if (diag && orders)
+      if (const auto g = hooks().barriers_title_ordered_indirect) g(list);
+  }
 }
 
 // A bottom-of-pipe value write: at its place if a value wait has named its
@@ -1893,6 +2070,7 @@ void barrier_groups(This self, u32 count, const u8* groups) {
 void write_value(This self, u64 address, Written what, usize bytes) {
   const auto late = hooks().host_late;
   if (address != 0 && late != nullptr && late() && host_list(self) != nullptr && waited(address, bytes)) {
+    queues::write(queues::kWriteWaited);
     end_at_write(self, address, what, bytes);
     return;
   }
@@ -1909,19 +2087,31 @@ void write_value(This self, u64 address, Written what, usize bytes) {
 // has run, later than its place and never earlier; for the others that is
 // all there is, which none of their readers can tell: no queue waits for
 // them, and the title's CPU reads them without a fence.
-void write32(This self, u64 address, u32 value, u32, u32) {
+// The title wrote a value at the bottom of the pipe (not a timestamp, not a
+// query result): listed (diagnostics).
+void value_written(This self, u64 address, u64 value) {
   LARP_ZONE_FINE("list: write a value");
+  if (address == 0 || self == nullptr || !diagnostics()) return;
+  if (const HostList* host = host_list(self))
+    capture_op(host, [&] { return std::format("WRITE VALUE at {:#x} value {:#x}", address, value); });
+}
+void write32(This self, u64 address, u32 value, u32, u32) {
+  queues::write(queues::kWriteValue32);
+  value_written(self, address, u64{value});
   write_value(self, address, Written{Written::Kind::Value, u64{value}}, 4);
 }
 void write64(This self, u64 address, u64 value, u32, u32 flags) {
   constexpr u32 kGpuTimestamp = 1;
   constexpr u32 kSystemTimestamp = 2;
   if (flags == kGpuTimestamp) {
+    queues::write(queues::kWriteGpuClock);
     defer_write(self, address, Written{Written::Kind::GpuTimestamp, 0}, 8);
   } else if (flags == kSystemTimestamp) {
+    queues::write(queues::kWriteSystemClock);
     defer_write(self, address, Written{Written::Kind::SystemTimestamp, 0}, 8);
   } else {
-    LARP_ZONE_FINE("list: write a value");
+    queues::write(queues::kWriteValue64);
+    value_written(self, address, value);
     write_value(self, address, Written{Written::Kind::Value, value}, 8);
   }
 }
@@ -2080,6 +2270,14 @@ std::vector<const HostList*> host_lists_of(This self) {
   return all;
 }
 
+std::vector<usize> host_parts(This self) {
+  std::vector<usize> all;
+  if (self == nullptr || !diagnostics()) return all;
+  // The title passes one of our lists, closed: nothing records into it.
+  for (const HostList* h : host_lists_of(self)) all.push_back(reinterpret_cast<usize>(hl::commands(h)));
+  return all;
+}
+
 std::optional<Recording> state_of(This self) {
   const HostList* const host = host_list(self);
   if (host == nullptr) return std::nullopt;
@@ -2108,7 +2306,13 @@ bool copy_into_block(This self, This resource, u32 subresource, ID3D12Resource* 
   const HostList* const list = host_list(self);
   ID3D12Resource* const texture = resource::host_resource(resource);
   if (list == nullptr || texture == nullptr) return false;
+  const bool diag = diagnostics();
+  if (diag) title_use(texture, resource);
   uses(list, resource, kCopySource);
+  if (diag)
+    note_op(list, [&] {
+      return std::format("copy of {} sub {} into a readback item's block", ptr_text(resource), subresource);
+    });
   // An open list; a live texture and our buffer, which the list keeps until
   // it is reset; the footprint lies in the buffer.
   if (ID3D12GraphicsCommandList* const commands = hl::commands(list)) {
@@ -2299,6 +2503,7 @@ void reset() noexcept {
     p.waited.clear();
   }
   g_indirect.store(0);
+  reset_diagnostics();
 }
 }  // namespace detail
 
