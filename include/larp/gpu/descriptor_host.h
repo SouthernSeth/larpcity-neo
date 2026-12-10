@@ -13,9 +13,14 @@
 // shader_replace) goes through HostHooks; with no device there is no host
 // heap.
 //
-// Not ported: what the Rust builds only with its `diagnostics` feature
-// (drawstat, nullviews, the slot descriptions and pick keys, the loop
-// report's slot, the device-write counts), and Tracy's zones.
+// What the Rust builds only with its `diagnostics` feature (drawstat, why a
+// slot reads nothing and the nullviews calls, the slot descriptions and pick
+// keys, the loop report's slot, the device-write counts, the buffer views left
+// null and made, the texture check, the notes to shows, copystat, texevents,
+// formatviews and the host's let-go watch) is built always and kept when
+// diagnostics_kept() (LARP_DIAGNOSTICS builds, or as the tests set it); what
+// it asks of modules not ported here goes through HostHooks too. Not ported:
+// Tracy's zones.
 #pragma once
 
 #include <algorithm>
@@ -24,6 +29,7 @@
 #include <bit>
 #include <cstring>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -123,6 +129,11 @@ struct EventFound {
   ID3D12Resource* texture = nullptr;
   // The view's words, its levels moved to those the entry holds.
   std::array<u32, 10> words{};
+  // Diagnostics: a miss's texevents::Miss (0 NoEntry, 1 Other, 2 NoMemory,
+  // 3 Creation), and whether the entry's first copy has drained
+  // (Hosted::ready, read after its texture is asked for).
+  u8 miss = 1;
+  bool ready = false;
 };
 // What texevents::hold decided for a making of a registry record.
 struct Hold {
@@ -138,6 +149,42 @@ struct Hold {
 
 // formatviews::N, the counters this module moves.
 enum class FormatCount : u8 { OtherFamily, Views, LeftShape, LeftNotCastable };
+// copystat::C, the counters this module moves (diagnostics): dynamic slots
+// asked for, asks refused, nanoseconds in the asks.
+enum class CopyCount : u8 { DynamicAsked, DynamicRefused, DynamicNs };
+
+class HostHeap;
+
+// descriptor/host.rs's buffer_null: why a buffer view's host slot reads
+// nothing, as nullviews counts it (its names there). No host copy of its
+// memory; a typed view not on an element of its copy, the copy a buffer of
+// its own; the same in the fed heap, with no buffer of those bytes on the
+// element's grid; a typeless typed view of channels under 32 bits; no
+// element; no element inside the copy; a raw view the host refuses; another
+// view the host refuses (format, stride); unordered access to a copy shaders
+// cannot write. Then two that `make` does not make: a structured view made
+// structured as its bytes do not start on 16 of its copy, which is not null
+// but read through raw handles (nullviews' MISMATCH); a root view not on 16
+// bytes whose program adds no bias to its offsets.
+namespace buffer_null {
+inline constexpr u8 kNoCopy = 10, kOffElement = 11, kOffElementNoAlias = 12, kTypeless = 13, kNoElements = 14,
+                    kPastEnd = 15, kRawRefused = 16, kRefused = 17, kNotWritable = 18, kStructuredOff16 = 19,
+                    kRootOff16 = 20;
+}  // namespace buffer_null
+
+// nullviews.rs's numbers this module passes to the nullviews hooks (as
+// nullviews.h has them): why a placed texture view reads nothing, the paths
+// that make views, the counts of typed buffer views made and of buffer views
+// made by how.
+namespace nullviews_ids {
+inline constexpr u8 kNoEntry = 1, kOtherDesc = 2, kNoMemory = 3, kRefused = 4, kNotFilled = 5, kOldNoResource = 6,
+                    kOldNoHost = 7, kOldRefused = 8, kCreation = 9;
+inline constexpr u8 kMismatch = buffer_null::kStructuredOff16;
+inline constexpr u8 kPathWritten = 0, kPathDraw = 1, kPathList = 2, kPathRoot = 3;
+inline constexpr usize kMadeOnGrid = 0, kMadeOnGrid12 = 1, kMadeAsFloat = 2;
+inline constexpr usize kHowStructuredRaw = 0, kHowRaw = 4, kHowStructuredOff16 = 8, kHowStructuredOther = 9,
+                       kHowTyped = 10;
+}  // namespace nullviews_ids
 
 // A view heap's table of raw view shifts: the dwords shaders read, mapped,
 // and what each of them holds, in memory of ours.
@@ -225,6 +272,36 @@ struct HostHooks {
   // --- shader_replace.rs: active replacements that cannot be used with the
   // wide descriptor heap (null: none) ---
   usize (*shader_replace_missing_wide_variants)() = nullptr;
+
+  // Diagnostics (asked only when diagnostics_kept()).
+  // --- nullviews.rs (nullviews.h's functions of the same names) ---
+  void (*nullviews_made)(u8 why) = nullptr;
+  void (*nullviews_made_null)(u8 why) = nullptr;
+  void (*nullviews_path)(u8 path) = nullptr;
+  void (*nullviews_clear)() = nullptr;
+  u8 (*nullviews_last)() = nullptr;                      // null: 0
+  std::string_view (*nullviews_name)(u8 why) = nullptr;  // null: ""
+  void (*nullviews_count_made)(usize which) = nullptr;
+  void (*nullviews_count_how)(bool unordered, usize how) = nullptr;
+  // --- host.rs (host_retire.h's GoneHooks of the same names) ---
+  void (*shown_after_let_go)(ID3D12Resource* texture, u32 slot, std::string_view by) = nullptr;
+  void (*let_go_at_null)(ID3D12Resource* texture, u32 slot, u64 handle, std::string_view showed,
+                         std::function<std::pair<usize, std::vector<u32>>()> others) = nullptr;
+  // --- copystat.rs: add(c, n) ---
+  void (*copystat_add)(CopyCount c, u64 n) = nullptr;
+  // --- shows.rs: heap(cpu, step, ends) and wrote(cpu, object, what) ---
+  void (*shows_heap)(usize cpu, u32 step, std::array<u32, 3> ends) = nullptr;
+  void (*shows_wrote)(usize cpu, ID3D12Resource* object, const char* what) = nullptr;
+  // --- loopreport.rs: show(heap, first_dynamic); larp_shader::emit::loop_report (null: off) ---
+  void (*loopreport_show)(HostHeap& heap, u32 first_dynamic) = nullptr;
+  bool (*emit_loop_report)() = nullptr;
+  // --- texevents.rs ---
+  void (*texevents_nulled_naming)(const View* view) = nullptr;
+  std::optional<bool> (*texevents_peek_ready)(const View& view) = nullptr;  // null: none
+  // --- formatviews.rs: same_family(own, view) ---
+  void (*formatviews_same_family)(u32 own, u32 view) = nullptr;
+  // --- tablefill.rs: line(frames), drawstat's report ---
+  void (*tablefill_line)(f64 frames) = nullptr;
 };
 void set_host_hooks(const HostHooks& hooks) noexcept;
 [[nodiscard]] const HostHooks& host_hooks() noexcept;
@@ -606,6 +683,10 @@ struct TextureSide {
   // Of `view`, a view as placed_texture leaves it (`placed`: one it gave):
   // the host copy is made if it is not yet. Empty for a view of neither kind.
   [[nodiscard]] static TextureSide of(const View& view, bool placed);
+  // Diagnostics: whether `other` is the same host side (the same objects).
+  [[nodiscard]] bool same(const TextureSide& other) const noexcept {
+    return cast == other.cast && copy == other.copy && twin == other.twin && alias == other.alias;
+  }
 };
 // What a use of a texture view finds the view to be: the view a placed one
 // stands for, and that view's texture on the host.
@@ -615,6 +696,88 @@ struct TextureUse {
 };
 // None for a view of a buffer and of nothing.
 [[nodiscard]] std::optional<TextureUse> texture_use(const View& view);
+
+// ---- Diagnostics ----
+
+// Whether the diagnostics are kept (LARP_DIAGNOSTICS builds, or as the tests
+// set it): what the Rust builds only with its `diagnostics` feature.
+[[nodiscard]] bool diagnostics_kept() noexcept;
+
+// The highest title slot a device call wrote (plus one; 0: none), and the
+// writes at or past the host's title slots (counted when diagnostics_kept()).
+inline constinit std::array<std::atomic<u64>, 2> g_device_writes{};
+
+// What recording a draw's table entries costs, per frame (`line`). Counted on
+// the recording thread with no shared write (a thread's counts join the
+// totals every 256 binds of TABLES: a list's tables are given back on another
+// thread); times are processor ticks, two reads a span, so that the counting
+// does not show in the frame time. Its callers count only when
+// diagnostics_kept().
+namespace drawstat {
+// Binds of a stage's tables, ticks in them; entries looked at in the title's
+// own slots, those made anew, buffer views among them, ticks making; waits for
+// the heap's lock, ticks blocked; asks that a view's memory be readable, ticks;
+// the asks by what they found (14 unused); finds made for root shader resource
+// views; dynamic slots taken by the one-view tables of root UAVs.
+inline constexpr usize kTables = 0, kTablesT = 1, kLooked = 2, kMade = 3, kMadeBuffers = 4, kMadeT = 5, kLockWaits = 6,
+                       kLockT = 7, kReadable = 8, kReadableT = 9, kBufferOwned = 10, kBufferRefresh = 11,
+                       kBufferNone = 12, kTexture = 13, kTextureUnordered = 15, kOther = 16, kFindRootSrv = 17,
+                       kSlotsRootUavs = 18;
+// Stage binds through lists and their ticks, binds that read none through
+// lists, binds dropped; view tables bound at them; entries built or walked
+// again (staged, constant, single, null, staged views of a heap without the
+// staged region); single slots taken.
+inline constexpr usize kListBinds = 19, kListT = 20, kListNone = 21, kListDropped = 22, kListTables = 23,
+                       kListStaged = 24, kListConstant = 25, kListSingle = 26, kListNull = 27, kListElsewhere = 28,
+                       kListSingles = 29;
+// Host copies the bind path asked for by address: kFindKinds kinds from kFinds.
+inline constexpr usize kFinds = 30, kFindKinds = 8;
+// Answers from a staged view's resolved copy and a draw state's memo; the
+// check: compared, different with no change told, different after one.
+inline constexpr usize kResolvedStaged = 38, kResolvedMemo = 39, kCheckCompared = 40, kCheckDifferent = 41,
+                       kCheckDifferentTold = 42;
+// Texture reads, the texture check, targets noted and skipped and their check.
+inline constexpr usize kTextureResolved = 43, kTextureCheckCompared = 44, kTextureCheckDifferent = 45,
+                       kTargetsNoted = 46, kTargetsSkipped = 47, kTargetsCompared = 48, kTargetsDifferent = 49;
+// Views at a bind (50 to 52 unused): refresh steps, copies held first and
+// again, the repeat check; then the sights (six from kSights).
+inline constexpr usize kRefreshes = 53, kCopiesHeld = 54, kCopiesHeldAgain = 55, kRepeatCompared = 56,
+                       kRepeatDifferent = 57, kSights = 58;
+// Tables' constant views (64 on), the owned buffer views, the fed heap's
+// answers, the kept textures' answers.
+inline constexpr usize kConstantsOff256 = 64, kConstantsNotViewed = 65, kConstantsFilled = 66, kConstantsMade = 67,
+                       kConstantsOtherRecord = 68, kConstantsOtherKind = 69, kConstantsNull = 70, kOwnedFirst = 71,
+                       kOwnedAgain = 72, kOwnedObject = 73, kUnorderedDeclared = 74, kResolvedFed = 75,
+                       kTextureKept = 76, kN = 77;
+
+// The processor's tick count.
+[[nodiscard]] u64 ticks() noexcept;
+// `n` more of `what` on this thread.
+void add(usize what, u64 n) noexcept;
+// `free` dynamic slots are left after some were taken.
+void free_left(u32 free) noexcept;
+// A span of the thread's time: counted once and its ticks added when it ends.
+class Span {
+ public:
+  Span(usize count, usize time) noexcept : count_(count), time_(time), start_(ticks()) {}
+  ~Span();
+  Span(const Span&) = delete;
+  Span& operator=(const Span&) = delete;
+
+ private:
+  usize count_, time_;
+  u64 start_;
+};
+// The report's lines, per frame (at Debug), tablefill's line among them.
+void line(f64 frames);
+}  // namespace drawstat
+
+// At every use of a staged view's kept TextureUse, it is compared with the one
+// a use finds now (texture_use); differences counted (drawstat), the first 16
+// said. Its callers call it only when diagnostics_kept().
+namespace texture_check {
+void compare(const View& view, const TextureUse& kept);
+}  // namespace texture_check
 
 // ---- The host heap ----
 
@@ -663,6 +826,46 @@ class HostHeap {
   void buffer_slot_freed(u32 index) const;
   // Gives back `n` dynamic slots from `first` (an index `dynamic` returned).
   void release(u32 first, u32 n) const;
+
+  // Diagnostics (kept when diagnostics_kept()).
+  // Why slot `index` reads nothing although made from a placed texture view
+  // or a buffer view, or that its buffer view is structured and read raw
+  // (nullviews' numbers; 0: it does not, or holds no such view).
+  [[nodiscard]] u8 null_why(u32 index) const noexcept;
+  void set_null_why(u32 index, u8 why) const noexcept;
+  // Up to `most` of the title slots that hold buffer views, from slot `from`
+  // up, in order; how many title slots hold them; whether title slot `index`
+  // is among those the next buffer_changes gives.
+  [[nodiscard]] std::vector<u32> buffer_slots_from(u32 from, usize most) const;
+  [[nodiscard]] usize buffer_slot_count() const;
+  [[nodiscard]] bool buffer_changed(u32 index) const;
+  // Whether host slot `index` shows `buffer`; none if it shows no resource.
+  [[nodiscard]] std::optional<bool> shows(u32 index, ID3D12Resource* buffer) const;
+  // The view host slot `index` was made from, in a few words, with the title
+  // and host addresses of a buffer view. "null" for a slot never made or left
+  // null; none past the title's slots or for a view gone since.
+  [[nodiscard]] std::optional<std::string> describe_slot(u32 index) const;
+  // What describe_pick says of title slot `index`, as numbers to tell a change
+  // by (pickwatch): the view the host slot was made from (0 none), the
+  // resource it holds (0 none), the view the title's slot (`handle`) holds now
+  // (0 none of ours), and its texture's state if the registry's (1 its first
+  // copy drained, 2 not, 3 no entry; 0 not the registry's). All 0 with 4 for
+  // a slot past the title's or a sampler heap.
+  struct PickKey {
+    u64 made = 0;
+    usize kept = 0;
+    u64 title = 0;
+    u8 ready = 0;
+    friend constexpr bool operator==(const PickKey&, const PickKey&) = default;
+  };
+  [[nodiscard]] PickKey pick_key(u32 index, std::optional<u64> handle) const;
+  // What a shader that picks title slot `index` of this view heap reads there,
+  // in a line (LARP_DUMP_DRAW_BYTES `slot@`): whether the host slot is null,
+  // else the resource it views; the view it was made from, and whether that is
+  // the one the title's slot (`handle`) holds now; why a placed texture view
+  // reads nothing; and for a texture of texevents whether its first copy has
+  // drained.
+  [[nodiscard]] std::string describe_pick(u32 index, std::optional<u64> handle) const;
   // Makes slot `index` read nothing: a null view, or a plain sampler.
   void make_null(u32 index) const;
   // Makes slot `index` (a single slot of a list) from `view`, a null view if
@@ -702,6 +905,7 @@ class HostHeap {
   void keep(u32 index, Kept resource) const;
   void keep_shown(u32 index, ID3D12Resource* resource) const;
   std::optional<View> make_from(u32 index, u64 handle, By by, bool again) const;
+  void nulled(u32 index, u64 handle, By by, bool again, u64 was) const;
 
   ID3D12DescriptorHeap* heap_ = nullptr;
   usize cpu_ = 0;
@@ -771,6 +975,10 @@ class HostHeap {
   std::unique_ptr<std::atomic<u64>[]> is_buffer_;
   mutable std::mutex changed_mu_;
   mutable std::unordered_set<u32> changed_;
+  // Diagnostics: per slot (the title's, then the dynamic ones; none in sampler
+  // heaps), why the view it was last made from reads nothing (null_why).
+  std::unique_ptr<std::atomic<u8>[]> null_why_;
+  u32 null_why_count_ = 0;
 };
 
 // HostSide over HostHeap: what descriptor.h's heaps reach their host heap by.
@@ -781,6 +989,63 @@ void install() noexcept;
 namespace detail {
 // Tests: the limit is probed again, and the heaps' ranges forgotten.
 void reset() noexcept;
+
+// Diagnostics. Tests and refdiff: keep them or not (none: LARP_DIAGNOSTICS
+// decides), where their lines go (null: the log, at the Rust's level), and
+// the counts back to zero (drawstat's of this thread and the totals, the
+// device writes, the buffer views left null and the stencil views seen).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics() noexcept;
+// drawstat's totals now (this thread's counts not yet joined left out).
+[[nodiscard]] std::array<u64, drawstat::kN> drawstat_totals() noexcept;
+
+// The diagnostics' parts the view making calls, reachable for the refdiff:
+// a buffer view left null, and why (a buffer_null, named as nullviews names
+// it), told at each doubling of the distinct views of a kind; why the buffer
+// view being made reads nothing, counted for the path making it; which
+// refusal of buffer_view_ok a view met; whether a structured view is left
+// structured by raw_window for its start alone; a buffer view made, by how
+// (`shift`: the bytes its raw view begins early by; none: not made raw).
+void left_null(u8 why, bool unordered, u64 address, u64 len, u64 element, u64 first);
+void null_buffer(u8 why);
+[[nodiscard]] u8 refusal(u32 format, u64 first, u32 count, bool raw, u64 unit, u64 width) noexcept;
+[[nodiscard]] bool structured_off_16(u64 offset, u64 first, u32 count, u32 stride) noexcept;
+void made_how(bool unordered, u32 format, u64 first, u32 count, u32 stride, bool title_raw, std::optional<u32> shift,
+              u64 offset);
+
+// A view as Rust's `{:?}` prints descriptor::View.
+[[nodiscard]] std::string view_debug(const View& view);
+// A line of these diagnostics: to the sink if one is set, else to the log (at
+// Warn, else Debug).
+void diag_line(bool warn, std::string_view line);
+// `make`'s note of a shader view of `resource`, whose host texture is in
+// format `own`, as the title describes it (`desc`): said for each distinct
+// one of a texture with a stencil plane, the first 64.
+void depth_stencil_view(usize resource, i32 own, const std::optional<std::array<u32, 10>>& desc);
+// What a host slot holds as describe_pick says it (its D3D12_RESOURCE_DESC's).
+struct KeptShape {
+  i32 dimension = 0;
+  u64 width = 0;
+  u32 height = 0;
+  u16 depth_or_array = 0;
+  u16 mips = 0;
+  i32 format = 0;
+};
+// HostHeap::describe_pick, pick_key and describe_slot past the reads of the
+// heap's own state: a heap of `count` title slots (`sampler`), title slot
+// `index` made from the record key `made` (0: nothing), holding `kept` (and
+// `kept_raw`, its address), its null reason `why`.
+[[nodiscard]] std::string describe_pick(bool sampler, u32 count, u32 index, std::optional<u64> handle, u64 made,
+                                        const std::optional<KeptShape>& kept, u8 why);
+[[nodiscard]] HostHeap::PickKey pick_key(bool sampler, u32 count, u32 index, std::optional<u64> handle, u64 made,
+                                         usize kept_raw);
+[[nodiscard]] std::optional<std::string> describe_slot(u64 made);
+// What make_from tells slotfree::nulled of a slot made null whose record
+// names no view now: what it showed (the view of record key `was`), and how
+// (`by`, `again`, whether it kept a host resource, its null reason before).
+[[nodiscard]] std::string nulled_what(u64 was);
+[[nodiscard]] std::string nulled_how(u64 was, By by, bool again, bool kept, u8 why);
 }  // namespace detail
 
 }  // namespace larp::gpu::descriptor::host

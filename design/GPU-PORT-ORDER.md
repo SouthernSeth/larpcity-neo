@@ -163,3 +163,13 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `descriptor/host`'s diagnostics (`gpu/descriptor_host.h`, `src/gpu/descriptor_host_diag.cpp`): `drawstat`
+  (its counts, spans and report, the device writes' line), why a slot reads nothing (`null_why`) and the
+  `nullviews` calls of the view making, the buffer views left null and made (`left_null`, `refusal`,
+  `made_how`), the slot descriptions and pick keys (`describe_slot`, `pick_key`, `describe_pick`), the
+  loop report's slot, the texture check, what a slot made null tells `slotfree` and the host's let-go
+  watch, the depth-stencil views noted, and the notes to `shows`, `copystat`, `texevents` and
+  `formatviews`. Built always and kept when `diagnostics_kept()` (`LARP_DIAGNOSTICS`); what they ask of
+  modules not ported here goes through `HostHooks`. `refdiff_gpu_descriptor_host_diag` compares them with
+  host.rs's diagnostic items, copied as they are. `draw` and `stage` add to `drawstat` when their
+  diagnostics are ported.

@@ -309,11 +309,13 @@ void video_plane(u64 address, usize at, u32 plane, u32 set) {
 
 descriptor::host::EventFound to_event(const Found& found) {
   descriptor::host::EventFound e;
+  e.miss = static_cast<u8>(found.miss);
   if (!found.ok()) return e;
   e.found = true;
   e.hosted = found.hosted;
   e.texture = found.hosted->texture(Maker::Slot);
   e.words = found.words;
+  e.ready = found.hosted->ready();
   return e;
 }
 
@@ -478,6 +480,7 @@ void install() {
   };
   h.texevents_lookup = [](const descriptor::View& view) { return to_event(lookup(view)); };
   h.texevents_object_told = [](object::This resource) { return object_told(resource); };
+  h.texevents_peek_ready = [](const descriptor::View& view) { return peek_ready(view); };
   dh::set_host_hooks(h);
 }
 

@@ -163,7 +163,8 @@ larp_library(larp_gpu
   src/gpu/formats.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_record_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_win.cpp>
-  $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_host_win.cpp>)
+  $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_host_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_host_diag.cpp>)
 target_link_libraries(larp_gpu PUBLIC larp_core larp_formats)
 # pipeline.rs and pipeline/*.rs, shader_cache.rs: pipelines, their lists and blobs on disk, the workers.
 target_sources(larp_gpu PRIVATE src/gpu/shader_cache.cpp
@@ -596,6 +597,7 @@ if(LARP_TESTS)
     tests/unit/gpu/descriptor_record_test.cpp
     tests/unit/gpu/descriptor_test.cpp
     tests/unit/gpu/descriptor_host_test.cpp
+    tests/unit/gpu/descriptor_host_diag_test.cpp
     tests/unit/shader/gfx10_test.cpp
     tests/unit/shader/dxbc_test.cpp
     tests/unit/shader/native_test.cpp
@@ -1572,6 +1574,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # descriptor/host.rs's diagnostics: slot descriptions and pick keys, buffer views left null and made, drawstat
+  # and its report, the texture check (tools/refdiff_gpu_descriptor_host_diag.cpp; refdiff-rs runs descriptor.rs and
+  # stage.rs as they are and host.rs's diagnostic items copied as they are).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_descriptor_host_diag.cpp)
+  add_test(NAME refdiff_gpu_descriptor_host_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-descriptor-host-diag -DARGS=6000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_descriptor_host_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_descriptor_host_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)
