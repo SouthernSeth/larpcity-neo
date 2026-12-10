@@ -1,7 +1,7 @@
 // host.rs's Host::present: the real ShowCalls (D3D12/DXGI, output_mode, planes, barriers, cardzones, overlay,
-// reflex, the host's flights and retirement, the meter). Entries of modules not ported (slfg, capture, dlssfg's
-// presenting side, larp-core's NATIVE_OUTPUT) and of host steps still to come (settle_now, execute, execute_own:
-// host-17) stay unset until host-21's install fills them.
+// reflex, the host's flights and retirement, the meter). Entries of modules not ported (slfg, capture with its
+// diagnostics' probe and black, passrec, dlssfg's presenting side, larp-core's NATIVE_OUTPUT) and of host steps still
+// to come (settle_now, execute, execute_own: host-17) stay unset until host-21's install fills them.
 // host_flights.h (through shadow_copy.h) first: rpcndr.h, which windows.h and d3d12.h bring, defines `small`.
 #include "larp/gpu/host_flights.h"
 

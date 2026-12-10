@@ -4,8 +4,10 @@
 // own (sent ahead where presents are), the capture, the overlay's panels, Present.
 //
 // Every call outside host_show.cpp but host_present.h's is a `ShowCalls` entry (host_show_win.cpp fills the real
-// ones), so the refdiff and the unit tests run on stand-ins. Not ported: the diagnostics build's probe and the pass
-// recorder's rows (passrec), the profiler's zones.
+// ones), so the refdiff and the unit tests run on stand-ins. What the Rust's `diagnostics` feature builds (capture's
+// probe of the shown picture, whether it read black, and the pass recorder's rows) is built always here and kept
+// when show_diagnostics(): in LARP_DIAGNOSTICS builds, or as detail::set_show_diagnostics sets it. Not ported: the
+// profiler's zones.
 #pragma once
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -123,6 +125,15 @@ struct ShowCalls {
   void (*present_ahead)(u64 flown, u64 air, i64 took_ns) = nullptr;
   // Meter::frame.
   void (*meter_frame)(Meter& meter, void* hwnd) = nullptr;
+  // Diagnostics (show_diagnostics()). capture.rs's probe (on the host's device) and black (not ported; unset: none,
+  // false): the probe is a buffer the shown picture's samples are copied into, one reference given to present, which
+  // gives it back (PresentCalls' release) once black has read it.
+  ID3D12Resource* (*capture_probe)(const Host& host, ID3D12GraphicsCommandList* list,
+                                   ID3D12Resource* texture) = nullptr;
+  bool (*capture_black)(ID3D12Resource* buffer) = nullptr;
+  // passrec.rs's rows and rows_sent (not ported; unset: false, nothing).
+  bool (*passrec_rows)(ID3D12GraphicsCommandList* list, ID3D12Resource* texture, u64 frame) = nullptr;
+  void (*passrec_rows_sent)(bool recorded, u64 flown) = nullptr;
 };
 // Unset entries of `calls` keep the real ones.
 void set_show_calls(const ShowCalls& calls);
@@ -130,16 +141,22 @@ void set_show_calls(const ShowCalls& calls);
 
 // Host::present: shows `shown`, a title texture's host copy, as frame `frame`, with the planes `over` laid over it
 // in their order, at the selected output size or, without one, the largest plane's. None if nothing was shown; else
-// whether the frame was black (diagnostics builds only: false).
+// whether the frame was black (with show_diagnostics(), as capture's probe read it; else false).
 std::optional<bool> present(Host& host, const resource::HostTexture& shown,
                             std::span<const std::shared_ptr<resource::HostTexture>> over, u64 frame);
 
 // The host's presenter (Host::presenter's Mutex<Option<Presenter>>): dropped (the swap chain and lists given back).
 void drop_presenter(Host& host);
 
+// Whether present keeps what the Rust's `diagnostics` feature builds: in LARP_DIAGNOSTICS builds, unless
+// detail::set_show_diagnostics says otherwise.
+[[nodiscard]] bool show_diagnostics() noexcept;
+
 namespace detail {
 // The real ShowCalls (host_show_win.cpp).
 [[nodiscard]] ShowCalls real_show_calls();
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS decides).
+void set_show_diagnostics(std::optional<bool> on) noexcept;
 }  // namespace detail
 
 }  // namespace larp::gpu::host

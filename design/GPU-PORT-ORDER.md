@@ -163,3 +163,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `Host::present`'s diagnostics (`gpu/host_show.h`; host.rs 16951-17224): the probe of the shown
+  picture on a list of its own (`capture::probe`) and whether it read black (`capture::black`, the
+  present's answer), the pass recorder's rows (`passrec::rows`) and their send (`passrec::rows_sent`,
+  with the submission the list flew as). Built always and kept when `show_diagnostics()`
+  (`LARP_DIAGNOSTICS`); the four calls are `ShowCalls` entries, unset until `capture`'s diagnostics
+  and `passrec` are ported. `refdiff_gpu_host_show_diag` (and `_off`) compare `present` with
+  Host::present as it is, built with and without the feature.

@@ -656,7 +656,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_meter_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_planes_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_present_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/host_show_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_show_test.cpp tests/unit/gpu/host_show_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_window_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_gone_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/indirect_test.cpp)
@@ -1281,6 +1281,18 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_host_present2 COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-present2 -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_host_present2_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_present2_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # Host::present's diagnostics: capture's probe of the shown picture and whether it read black, the pass recorder's
+  # rows, among the present's other calls (tools/refdiff_gpu_host_show_diag.cpp; refdiff-rs runs Host::present as it
+  # is, with and without its diagnostics feature), 600 cases on and 200 off.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_show_diag.cpp)
+  add_test(NAME refdiff_gpu_host_show_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-show-diag -DARGS=600
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_show_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_show_diag_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  add_test(NAME refdiff_gpu_host_show_diag_off COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-show-diag "-DARGS=200 off"
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_show_diag_off_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_show_diag_off_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # host.rs's presenter window: its messages, Alt+Enter, the borderless switch, make_window and pump, last_notes
   # (tools/refdiff_gpu_host_window.cpp), 2,000 of 30,000.

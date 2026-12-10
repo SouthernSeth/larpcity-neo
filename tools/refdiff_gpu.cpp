@@ -1677,6 +1677,8 @@ int gpu_host_planes_run(int argc, char** argv);
 int gpu_host_present_run(int argc, char** argv);
 // tools/refdiff_gpu_host_present2.cpp: host.rs's Host::present; -1 where the mode is not its.
 int gpu_host_present2_run(int argc, char** argv);
+// tools/refdiff_gpu_host_show_diag.cpp: Host::present's diagnostics; -1 where the mode is not its.
+int gpu_host_show_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_host_window.cpp: host.rs's presenter window; -1 where the mode is not its.
 int gpu_host_window_run(int argc, char** argv);
 // tools/refdiff_gpu_host_gone.cpp: host.rs's Gone and LET_GO; -1 where the mode is not its.
@@ -1810,6 +1812,7 @@ int gpu_run(int argc, char** argv) {
   if (const int host_planes = gpu_host_planes_run(argc, argv); host_planes >= 0) return host_planes;
   if (const int host_present = gpu_host_present_run(argc, argv); host_present >= 0) return host_present;
   if (const int host_present2 = gpu_host_present2_run(argc, argv); host_present2 >= 0) return host_present2;
+  if (const int host_show_diag = gpu_host_show_diag_run(argc, argv); host_show_diag >= 0) return host_show_diag;
   if (const int host_window = gpu_host_window_run(argc, argv); host_window >= 0) return host_window;
   if (const int host_gone = gpu_host_gone_run(argc, argv); host_gone >= 0) return host_gone;
   if (const int dlssfg_switch = gpu_dlssfg_switch_run(argc, argv); dlssfg_switch >= 0) return dlssfg_switch;

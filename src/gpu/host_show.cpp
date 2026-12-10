@@ -1,4 +1,5 @@
-// host.rs's Host::present (host.rs 16951-17224): the logic, on ShowCalls and host_present.h.
+// host.rs's Host::present (host.rs 16951-17224): the logic, on ShowCalls and host_present.h, with what the Rust's
+// `diagnostics` feature builds (kept when show_diagnostics()).
 #include "larp/gpu/host_show.h"
 
 #include <algorithm>
@@ -19,6 +20,9 @@ ShowCalls& table() {
   static ShowCalls calls = detail::real_show_calls();
   return calls;
 }
+
+// detail::set_show_diagnostics: -1 none (the build decides), 0 off, 1 on.
+std::atomic<int> g_forced{-1};
 
 template <class F>
 void keep(F& to, F from) {
@@ -107,8 +111,25 @@ void set_show_calls(const ShowCalls& c) {
   keep(t.now_ns, c.now_ns);
   keep(t.present_ahead, c.present_ahead);
   keep(t.meter_frame, c.meter_frame);
+  keep(t.capture_probe, c.capture_probe);
+  keep(t.capture_black, c.capture_black);
+  keep(t.passrec_rows, c.passrec_rows);
+  keep(t.passrec_rows_sent, c.passrec_rows_sent);
 }
 const ShowCalls& show_calls() { return table(); }
+
+bool show_diagnostics() noexcept {
+  const int forced = g_forced.load(std::memory_order_relaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
+
+void detail::set_show_diagnostics(std::optional<bool> on) noexcept {
+  g_forced.store(on ? (*on ? 1 : 0) : -1, std::memory_order_relaxed);
+}
 
 void drop_presenter(Host& host) {
   const std::lock_guard held(host.presenter.lock);
@@ -300,6 +321,15 @@ std::optional<bool> present(Host& host, const resource::HostTexture& shown,
   // The layer's panel over the frame, if one shows.
   std::optional<std::vector<ID3D12Resource*>> overlay;
   if (overlay_shown) overlay = c.overlay_record(host, list, back, format, width, height);
+  // Diagnostics: the shown picture's probe, unless the list is sent ahead, and rows for the pass recorder's flash
+  // detector.
+  const bool diagnostics = show_diagnostics();
+  ID3D12Resource* probe = nullptr;
+  bool rows = false;
+  if (diagnostics) {
+    if (!slot && c.capture_probe) probe = c.capture_probe(host, list, texture);
+    if (c.passrec_rows) rows = c.passrec_rows(list, texture, frame);
+  }
   c.record_textures(list, unread);
   if (to_present) c.barrier(list, Transition{back, static_cast<u32>(to_present->first), static_cast<u32>(to_present->second)});
   c.cardzones_layer_close(list);
@@ -313,6 +343,7 @@ std::optional<bool> present(Host& host, const resource::HostTexture& shown,
   } else if (c.execute) {
     c.execute(host, copy);
   }
+  if (diagnostics && c.passrec_rows_sent) c.passrec_rows_sent(rows, flown);
   // Until the list that copies from it has run.
   if (overlay && c.retire) c.retire(std::move(*overlay));
   if (capture && c.capture_save_read_back) c.capture_save_read_back(frame, *capture);
@@ -325,7 +356,9 @@ std::optional<bool> present(Host& host, const resource::HostTexture& shown,
   }
   if (pc.release) pc.release(back);
   c.meter_frame(p.meter, p.hwnd);
-  return false;
+  const bool black = probe != nullptr && c.capture_black && c.capture_black(probe);
+  if (probe != nullptr && pc.release) pc.release(probe);
+  return black;
 }
 
 }  // namespace larp::gpu::host
