@@ -153,6 +153,7 @@ larp_library(larp_gpu
   $<$<PLATFORM_ID:Windows>:src/gpu/fence_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/signature_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/resource_win.cpp>
+  src/gpu/resource_diag.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/heaps_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/residency_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/perf_flags_win.cpp>
@@ -592,6 +593,7 @@ if(LARP_TESTS)
     tests/unit/gpu/pipeline_test.cpp
     tests/unit/gpu/query_test.cpp
     tests/unit/gpu/resource_test.cpp
+    tests/unit/gpu/resource_diag_test.cpp
     tests/unit/gpu/formats_test.cpp
     tests/unit/gpu/descriptor_record_test.cpp
     tests/unit/gpu/descriptor_test.cpp
@@ -1572,6 +1574,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # resource.rs's diagnostics: the census, describe_at, the 40-bit address warning, the line of a texture released
+  # while its host copy is held, the list write notes, the filler words' twins (tools/refdiff_gpu_resource_diag.cpp;
+  # refdiff-rs runs resource.rs and object.rs as they are, on a WARP device).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_resource_diag.cpp)
+  add_test(NAME refdiff_gpu_resource_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-resource-diag -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_resource_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_resource_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)

@@ -12,9 +12,15 @@
 // there is no host, so no texture gets a host copy. The pure state and
 // layout helpers of host.rs and barriers.rs it needs are gpu/layouts.h.
 //
-// Not ported: what the Rust builds only with its `diagnostics` feature (the
-// memory line's census, describe_at, the 40-bit address warning, the list
-// write notes).
+// What the Rust builds only with its `diagnostics` feature is built always
+// and kept when `diagnostics()` (LARP_DIAGNOSTICS builds, or as the tests set
+// it): the memory line's census (twins asked for, the placed textures asked
+// for with filler words), describe_at, the 40-bit address warning, the line
+// of a title texture released while something holds its host copy, the list
+// write notes, and the small questions (brief, the creation's name,
+// host_made, host_copy_fed, title_written). What they ask of modules not
+// ported (texevents' seen, texture's host_wrote and committed) goes through
+// ResourceHooks; regions' pool_ranges is asked as it is.
 //
 // Arithmetic on sizes the title passes wraps where the Rust's release build
 // wraps (shift counts are masked likewise).
@@ -30,6 +36,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -270,6 +277,9 @@ struct Maker;
 void reset_allocator() noexcept;  // tests: use_allocator's naming undone
 }  // namespace detail
 
+// Whether the diagnostics (the Rust's `diagnostics` feature) are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+
 // A title texture's host copy and the state it is in. Lists that use the
 // texture hold it until they are reset: the title may release a resource
 // whose commands it recorded but not yet submitted.
@@ -309,6 +319,17 @@ class HostTexture {
   [[nodiscard]] bool fed() const noexcept { return fed_.load(std::memory_order_relaxed); }
   // Its contents go up at the title's events from now on; whether they did before.
   bool feed() noexcept { return fed_.exchange(true, std::memory_order_relaxed); }
+  // Diagnostics: whether its contents come from title memory: the host GPU
+  // neither renders to it nor writes it (no target, depth or unordered
+  // access flag), as `texture`'s title_written asks the texture.
+  [[nodiscard]] bool title_written() const noexcept { return (flags_ & 0x7) == 0; }
+  // Diagnostics: a list records it in a write state (host list's uses; kept
+  // when diagnostics()).
+  void note_list_write() noexcept {
+    if (diagnostics()) list_wrote_.store(true, std::memory_order_relaxed);
+  }
+  // Diagnostics: whether a list recorded it in a write state since the last ask.
+  bool take_list_write() noexcept { return list_wrote_.exchange(false, std::memory_order_relaxed); }
 
  private:
   friend struct detail::Maker;
@@ -325,6 +346,9 @@ class HostTexture {
   u32 flags_ = 0;
   bool filled_ = false;
   std::atomic<bool> fed_{false};
+  // Diagnostics: a list recorded it in a write state since its last upload
+  // at a lock of a texture the host writes.
+  std::atomic<bool> list_wrote_{false};
   std::vector<u32> casts_;
   std::atomic<bool> cast_viewed_{false};
   std::optional<u32> rest_;
@@ -348,6 +372,10 @@ struct Twin {
   std::vector<PlacedFootprint> through_rows;
   // For a depth texture with a stencil plane: the twin of its depth plane.
   std::shared_ptr<HostTexture> plane;
+  // Diagnostics: `colour` and `plane` were handed out for an unordered
+  // access view or barrier (twin_resource, twin_plane_resource) since they
+  // were made. For the census: twins nothing ever asked for.
+  std::array<std::atomic<bool>, 2> asked{};
 
   Twin() = default;
   Twin(const Twin&) = delete;
@@ -595,6 +623,98 @@ class TextureAtCache {
 // The first mip a placed texture's view shows (at most 15).
 [[nodiscard]] u32 first_mip(std::span<const u32> view) noexcept;
 
+// ---- Diagnostics (the Rust's `diagnostics` feature) ----
+
+// Width, height, depth or slices, levels and format.
+using Brief = std::tuple<u64, u32, u32, u32, u32>;
+[[nodiscard]] Brief brief(const ResourceDesc& desc) noexcept;
+// brief of a description as words.
+[[nodiscard]] Brief brief_of(const Words& desc) noexcept;
+// How a texture came to be, in words.
+[[nodiscard]] std::string_view name(Creation creation) noexcept;
+
+// The host copy of title texture `self` if it is made, without making it
+// (looking is no use). Borrowed, as host_resource's.
+[[nodiscard]] ID3D12Resource* host_made(This self);
+// Whether a title texture's host copy is fed by the title's events (none:
+// no host copy), asked without counting as a use.
+[[nodiscard]] std::optional<bool> host_copy_fed(This self);
+
+// For the memory line (Census::by): the kinds of title textures by the bind
+// flags the title gave them (depth; else render target; else unordered
+// access; else none of these), and the size classes of host copies.
+inline constexpr std::array<std::string_view, 4> kKinds = {"depth", "render target", "unordered access only",
+                                                           "none of these"};
+inline constexpr std::array<std::string_view, 5> kSizes = {"under 1 MiB", "1 to 4 MiB", "4 to 16 MiB", "16 to 64 MiB",
+                                                           "64 MiB and over"};
+
+// What census finds.
+struct Census {
+  // Title textures with a host copy the host renders to or writes and those
+  // copies' bytes (colour twins included); title textures without a host
+  // copy and the bytes of title memory they are; host copies of textures
+  // the title fills and their bytes; of all title textures, the placed ones
+  // with a host copy; the bytes of the colour twins alone; and, of the host
+  // copies of placed textures the title fills, the bytes of those whose
+  // title memory is not mapped any more and of those a descriptor slot still
+  // shows (estimates from every 16th such texture).
+  std::array<u64, 10> counts{};
+  // Title textures with a host copy, by where the title's object lies (0: in
+  // the alias pool's reservation; 1: elsewhere), by kKinds and by the kSizes
+  // of the host copy: how many, and the host copies' bytes (twins not
+  // included).
+  std::array<std::array<std::array<std::array<u64, 2>, kSizes.size()>, kKinds.size()>, 2> by{};
+  // Title textures with no host copy yet, by the same place: how many, and
+  // the bytes of title memory they are.
+  std::array<std::array<u64, 2>, 2> unmade{};
+  // The largest host copies, largest first: their bytes and what they are.
+  std::vector<std::pair<u64, std::string>> largest;
+  // Depth textures' twins: colour twins, depth plane twins and through
+  // buffers, how many and their bytes (0 to 5); the colour twins and the
+  // plane twins ever asked for, how many and their bytes (6 to 9); the depth
+  // textures none of whose twins was ever asked for, and the bytes of all
+  // their twins and through buffers (10, 11).
+  std::array<u64, 12> twins{};
+  // The textures with a host copy whose object lies in the alias pool: their
+  // title memory (start, end) and their host copies' bytes.
+  std::vector<std::tuple<usize, usize, u64>> in_pool;
+  // Every texture whose object lies in the alias pool, with a host copy or
+  // not: its title memory (start, end), its host copy's bytes (0: none yet)
+  // and its kind (an index of kKinds).
+  std::vector<std::tuple<usize, usize, u64, usize>> pool_all;
+};
+// For the memory lines: the title textures alive and their host copies, in
+// one walk of the table.
+[[nodiscard]] Census census();
+
+// What is known of the textures whose memory starts at `address` (and of
+// `viewed`, the resource a slot's view names): the title's objects there, a
+// texture the host writes there, the textures made for placed views there;
+// each with its description, how it came to be, whether its contents come
+// from the title's events and its host copy is fed, whether the host wrote
+// it, and what texevents saw of it.
+[[nodiscard]] std::string describe_at(u64 address, std::optional<This> viewed);
+
+// Placed textures asked for a second time with other filler words in their
+// description (texture_at; each was a second resource and host copy before
+// the filler was left out of the key). For the memory line.
+[[nodiscard]] u64 placed_filler_twins() noexcept;
+
+namespace detail {
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), where their lines go (null: the log, at the Rust's level), and
+// their state back to the start (the 40-bit warning's once, the count of
+// released textures still held, the placed textures asked for with filler
+// words).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics();
+// A diagnostics line: to the sink, else to the log (warn or debug).
+void emit_line(bool warn, std::string_view line);
+// A description as the Rust's Debug has it.
+[[nodiscard]] std::string debug(const ResourceDesc& desc);
+}  // namespace detail
+
 // ---- Hooks into parts not ported yet ----
 
 // The answer to an object asked for at a handle (mips::object_asked).
@@ -653,6 +773,9 @@ struct ResourceHooks {
   void (*texevents_object_released)(This resource) = nullptr;
   void (*texevents_object_mapped)(This resource) = nullptr;
   void (*texevents_object_unmapped)(This resource) = nullptr;
+  // texevents::seen (diagnostics: describe_at): what texevents saw of a
+  // title texture (null: nothing said).
+  std::string (*texevents_seen)(This resource) = nullptr;
   // descriptor.rs
   void (*descriptor_texture_made)(usize resource) = nullptr;
   bool (*descriptor_waits)(usize resource) = nullptr;
@@ -667,6 +790,10 @@ struct ResourceHooks {
   // texture.rs
   void (*texture_forget)(usize resource) = nullptr;
   void (*texture_placed_in_host_written)(u64 address, const Words& desc) = nullptr;
+  // Diagnostics: texture::host_wrote (describe_at; null: false) and
+  // texture::committed (the census; null: committed).
+  bool (*texture_host_wrote)(usize resource) = nullptr;
+  bool (*texture_committed)(const u8* at, usize len) = nullptr;
   // copyback.rs
   void (*copyback_buffers_forget)(usize resource) = nullptr;
   u8* (*copyback_mapped)(This resource, const void* read, u8** out) = nullptr;  // null: not answered

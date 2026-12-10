@@ -7,6 +7,7 @@
 #include <bit>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -14,6 +15,7 @@
 #include "larp/core/log.h"
 #include "larp/core/prof.h"
 #include "larp/gpu/layouts.h"
+#include "larp/gpu/regions.h"
 #include "larp/gpu/residency.h"
 
 namespace larp::gpu::resource {
@@ -42,6 +44,13 @@ constexpr u32 kUnordered = 0x4;
 constexpr u32 kDenyShaderResource = 0x8;
 
 ResourceHooks g_hooks;
+
+// Diagnostics: the 40-bit address warning said (for a texture, for a
+// buffer); title textures released while something held their host copy;
+// placed textures asked for again with other filler words (texture_at).
+std::array<std::atomic<bool>, 2> g_address_said{};
+std::atomic<u64> g_outlived{0};
+std::atomic<u64> g_placed_twins{0};
 
 // ---- Arithmetic as the Rust's ----
 
@@ -402,6 +411,10 @@ struct Tables {
   std::map<u64, std::vector<usize>> addressed;
   std::mutex placed_mu;
   std::map<std::pair<u64, Words>, usize> placed;
+  // Diagnostics: every value the filler words were seen with (the title's
+  // stack), so the set only grows; only the memory line reads its count.
+  std::mutex placed_raw_mu;
+  std::set<std::pair<u64, Words>> placed_raw;
 };
 Tables& tables() {
   static Tables* const t = new Tables;
@@ -1014,7 +1027,34 @@ void resource_desc(This self, ResourceDesc* out) {
 // (An object at a loaded handle answers with the handle: no title code left
 // standing asks a loaded texture's object for it, and one not found faults
 // on the value.)
-u64 gpu_address(This self) { return reinterpret_cast<u64>(res(self).data()); }
+u64 gpu_address(This self) {
+  const Resource& r = res(self);
+  const u64 at = reinterpret_cast<u64>(r.data());
+  // The console's GPU addresses fit in 40 bits; its ray-tracing builder
+  // refuses others (diagnostics: which memory breaks that; said once for a
+  // texture and once for a buffer).
+  if ((at >> 40) != 0 && r.backing.kind != Backing::Kind::Handle && diagnostics() &&
+      !g_address_said[r.desc.dimension == kBuffer ? 1 : 0].exchange(true, std::memory_order_relaxed)) {
+    std::string backing;
+    switch (r.backing.kind) {
+      case Backing::Kind::Committed: {
+        const auto attributes = r.backing.memory->attributes();
+        backing = std::format("committed, attributes {}",
+                              attributes ? std::format("Some({})", *attributes) : std::string("None"));
+        break;
+      }
+      case Backing::Kind::Placed:
+        backing = std::format("placed in a heap at {:#x}", r.backing.offset);
+        break;
+      default:
+        backing = "at a title address";
+        break;
+    }
+    detail::emit_line(true, std::format("a GPU address above 40 bits address={:#x} backing={} desc={}", at, backing,
+                                        detail::debug(r.desc)));
+  }
+  return at;
+}
 
 Hresult heap_properties(This self, HeapProperties* properties, u32* flags) {
   const Resource& r = res(self);
@@ -1093,6 +1133,16 @@ Resource::~Resource() {
   // texture's colour twin).
   Made made = std::move(host.made);
   host.made = {};
+  // Diagnostics: before lists held their textures, this freed a texture
+  // that lists not yet run still named (a GPU page fault). (A staged view of
+  // the texture not yet let go holds it too.)
+  if (made.host != nullptr && made.host.use_count() > 1 && diagnostics()) {
+    const u64 n = g_outlived.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (std::has_single_bit(n))
+      detail::emit_line(false, std::format("a title texture was released while a list not yet reset, or a staged view "
+                                           "not yet let go, holds its host copy n={} desc={}",
+                                           n, detail::debug(desc)));
+  }
   if (made.host != nullptr) {
     if (g_hooks.host_retire != nullptr) {
       g_hooks.host_retire(std::move(made.host));
@@ -1698,15 +1748,19 @@ bool host_copy_stated(This self) {
 ID3D12Resource* twin_resource(This self) {
   if (self == nullptr) return nullptr;
   const Made made = hosted(self, true);
+  if (!made || made.twin == nullptr) return nullptr;
+  if (diagnostics()) made.twin->asked[0].store(true, std::memory_order_relaxed);
   // As in host_resource: the twin lives as long as the host copy, which a
   // depth texture keeps until the title releases it.
-  return made && made.twin != nullptr ? made.twin->colour->texture : nullptr;
+  return made.twin->colour->texture;
 }
 
 ID3D12Resource* twin_plane_resource(This self) {
   if (self == nullptr) return nullptr;
   const Made made = hosted(self, true);
-  return made && made.twin != nullptr && made.twin->plane != nullptr ? made.twin->plane->texture : nullptr;
+  if (!made || made.twin == nullptr || made.twin->plane == nullptr) return nullptr;
+  if (diagnostics()) made.twin->asked[1].store(true, std::memory_order_relaxed);
+  return made.twin->plane->texture;
 }
 
 bool stands_in(This self) {
@@ -1801,6 +1855,229 @@ std::optional<ObjectAt> object_at(u64 address) {
   return std::nullopt;
 }
 
+// ---- Diagnostics ----
+
+ID3D12Resource* host_made(This self) {
+  if (self == nullptr) return nullptr;
+  // As in host_resource: the resource holds it until the title releases it.
+  const Made made = hosted(self, false);
+  return made ? made.host->texture : nullptr;
+}
+
+std::optional<bool> host_copy_fed(This self) {
+  if (self == nullptr) return std::nullopt;
+  Resource& r = res(self);
+  std::lock_guard lock(r.host.mu);
+  if (!r.host.made) return std::nullopt;
+  return r.host.made.host->fed();
+}
+
+namespace {
+
+// A host object's COM count (host.rs's references: an AddRef and a Release).
+u32 references(IUnknown* object) {
+  object->AddRef();
+  return object->Release();
+}
+
+// The kind of a title texture by its bind flags (an index of kKinds).
+usize kind_of(u32 flags) noexcept {
+  if ((flags & kDepth) != 0) return 0;
+  if ((flags & kTarget) != 0) return 1;
+  if ((flags & kUnordered) != 0) return 2;
+  return 3;
+}
+
+// Whether `r`, at title memory `start`, is the title's object in the alias
+// pool's reservation.
+bool in_pool_of(const Resource& r, usize start, const std::vector<regions::Range>& pool) {
+  return r.backing.kind == Backing::Kind::Address &&
+         std::ranges::any_of(pool, [&](const regions::Range& p) { return p.first <= start && start < p.second; });
+}
+
+}  // namespace
+
+Census census() {
+  constexpr u64 kEvery = 16;
+  constexpr usize kLargest = 10;
+  constexpr u64 kMib = u64{1} << 20;
+  Census c;
+  auto& count = c.counts;
+  u64 placed_filled = 0;
+  // Asked before the table is locked: no lock of the reservations' is held
+  // with it.
+  const std::vector<regions::Range> pool = regions::pool_ranges();
+  std::vector<std::pair<u64, usize>> sizes;
+  Tables& t = tables();
+  std::lock_guard lock(t.textures_mu);
+  for (const usize at : t.textures) {
+    // A texture leaves the table before it is freed, under the lock held here.
+    Resource& r = res(as_this(at));
+    const usize start = reinterpret_cast<usize>(r.data());
+    const usize place = in_pool_of(r, start, pool) ? 0 : 1;
+    Made made;
+    {
+      std::lock_guard host_lock(r.host.mu);
+      made = r.host.made;
+    }
+    const auto title_bytes = [&] {
+      const auto f = footprint(r.desc);
+      return static_cast<usize>(f ? f->size : 0);
+    };
+    if (place == 0)
+      c.pool_all.emplace_back(start, start + title_bytes(), made ? made.host->bytes() : 0, kind_of(r.desc.flags));
+    if (!made) {
+      const auto f = footprint(r.desc);
+      const u64 bytes = f ? f->size : 0;
+      count[2] += 1;
+      count[3] += bytes;
+      c.unmade[place][0] += 1;
+      c.unmade[place][1] += bytes;
+      continue;
+    }
+    const HostTexture& host = *made.host;
+    const Twin* const twin = made.twin.get();
+    const usize filled = host.filled() ? 4 : 0;
+    count[filled] += 1;
+    count[filled + 1] += host.bytes() + (twin != nullptr ? twin->colour->bytes() : 0);
+    count[7] += twin != nullptr ? twin->colour->bytes() : 0;
+    const bool placed = r.host.placed.load(std::memory_order_relaxed);
+    if (placed) count[6] += 1;
+    if (placed && host.filled()) {
+      placed_filled += 1;
+      // Its first page: a texture's smallest mips lie there, and are mapped
+      // first and unmapped last.
+      const bool committed = g_hooks.texture_committed == nullptr || g_hooks.texture_committed(r.data(), 1);
+      if (placed_filled % kEvery == 0 && !committed) {
+        count[8] += host.bytes() * kEvery;
+        if (references(host.texture) > 1) count[9] += host.bytes() * kEvery;
+      }
+    }
+    const u64 b = host.bytes();
+    const usize size = b < kMib ? 0 : b < 4 * kMib ? 1 : b < 16 * kMib ? 2 : b < 64 * kMib ? 3 : 4;
+    auto& cell = c.by[place][kind_of(r.desc.flags)][size];
+    cell[0] += 1;
+    cell[1] += b;
+    sizes.emplace_back(b, at);
+    if (place == 0) c.in_pool.emplace_back(start, start + title_bytes(), b);
+    if (twin != nullptr) {
+      u64 all_bytes = twin->colour->bytes();
+      c.twins[0] += 1;
+      c.twins[1] += twin->colour->bytes();
+      const bool colour_asked = twin->asked[0].load(std::memory_order_relaxed);
+      if (colour_asked) {
+        c.twins[6] += 1;
+        c.twins[7] += twin->colour->bytes();
+      }
+      bool plane_asked = false;
+      if (twin->plane != nullptr) {
+        all_bytes += twin->plane->bytes();
+        c.twins[2] += 1;
+        c.twins[3] += twin->plane->bytes();
+        plane_asked = twin->asked[1].load(std::memory_order_relaxed);
+        if (plane_asked) {
+          c.twins[8] += 1;
+          c.twins[9] += twin->plane->bytes();
+        }
+      }
+      if (twin->through != nullptr) {
+        // As `hostmem` counts a buffer.
+        const u64 bytes = next_multiple(twin->through->GetDesc().Width, kKib64);
+        all_bytes += bytes;
+        c.twins[4] += 1;
+        c.twins[5] += bytes;
+      }
+      if (!colour_asked && !plane_asked) {
+        c.twins[10] += 1;
+        c.twins[11] += all_bytes;
+      }
+    }
+  }
+  std::ranges::sort(sizes, std::greater{}, &std::pair<u64, usize>::first);
+  for (usize i = 0; i < std::min(sizes.size(), kLargest); ++i) {
+    const auto [bytes, at] = sizes[i];
+    // Under the same lock.
+    Resource& r = res(as_this(at));
+    const auto [width, height, slices, mips, format] = brief(r.desc);
+    const usize start = reinterpret_cast<usize>(r.data());
+    const bool in_pool = in_pool_of(r, start, pool);
+    std::optional<u64> twin;
+    {
+      std::lock_guard host_lock(r.host.mu);
+      if (const Twin* t2 = r.host.made.twin.get())
+        twin = t2->colour->bytes() + (t2->plane != nullptr ? t2->plane->bytes() : 0);
+    }
+    const auto title = footprint(r.desc);
+    c.largest.emplace_back(
+        bytes,
+        std::format("{}x{}x{} {} mips f{}{} flags {:#x}, {:.1f} MiB{} ({:.1f} MiB of title memory), {}, {} at {:#x}",
+                    width, height, slices, mips, format,
+                    r.desc.sample_count > 1 ? std::format(" {} samples", r.desc.sample_count) : std::string(),
+                    r.desc.flags, static_cast<f64>(bytes) / static_cast<f64>(kMib),
+                    twin ? std::format(" and twins {:.1f} MiB", static_cast<f64>(*twin) / static_cast<f64>(kMib))
+                         : std::string(),
+                    static_cast<f64>(title ? title->size : 0) / static_cast<f64>(kMib), name(creation(as_this(at))),
+                    in_pool ? "in the alias pool" : "outside the alias pool", start));
+  }
+  return c;
+}
+
+std::string describe_at(u64 address, std::optional<This> viewed) {
+  const auto one = [](This self) {
+    Resource& r = res(self);
+    const ResourceDesc& d = r.desc;
+    // (Not asked through hosted: looking is no use.)
+    std::optional<bool> fed;
+    {
+      std::lock_guard lock(r.host.mu);
+      if (r.host.made) fed = r.host.made.host->fed();
+    }
+    const std::string_view host = !fed ? "none" : *fed ? "fed" : "not fed";
+    const bool wrote =
+        g_hooks.texture_host_wrote != nullptr && g_hooks.texture_host_wrote(reinterpret_cast<usize>(self));
+    return std::format(
+        "{:#x} {}x{}x{} format {} levels {} flags {:#x} ({}; {}), contents {}, host copy {}, the host wrote it {}, {}",
+        reinterpret_cast<uptr>(self), d.width, d.height, d.depth_or_array_size, d.format, d.mip_levels, d.flags,
+        name(creation(self)), fills(d) ? "the title fills it" : "the host writes it",
+        evented(self) ? "from the title's events" : "not from the title's events", host, wrote,
+        g_hooks.texevents_seen != nullptr ? g_hooks.texevents_seen(self) : std::string());
+  };
+  const auto at = object_at(address);
+  std::string out(!at                        ? "no texture object lies there"
+                  : *at == ObjectAt::Created ? "the title's object lies there"
+                                             : "a texture the host writes lies there");
+  // The viewed texture and the title's objects under their tables' locks (a
+  // texture leaves them before it is freed); the textures for placed views
+  // are kept for the run.
+  Tables& t = tables();
+  if (viewed) {
+    std::lock_guard lock(t.textures_mu);
+    if (t.textures.contains(reinterpret_cast<usize>(*viewed))) out += "; the slot's view names " + one(*viewed);
+  }
+  {
+    std::lock_guard lock(t.addressed_mu);
+    if (const auto it = t.addressed.find(address); it != t.addressed.end())
+      for (const usize o : it->second)
+        if (as_this(o) != viewed) out += "; object " + one(as_this(o));
+  }
+  for (const usize p : placed_at(address))
+    if (as_this(p) != viewed) out += "; for placed views " + one(as_this(p));
+  return out;
+}
+
+u64 placed_filler_twins() noexcept { return g_placed_twins.load(std::memory_order_relaxed); }
+
+namespace detail {
+void reset_diagnostics() {
+  for (auto& said : g_address_said) said.store(false, std::memory_order_relaxed);
+  g_outlived.store(0, std::memory_order_relaxed);
+  g_placed_twins.store(0, std::memory_order_relaxed);
+  Tables& t = tables();
+  std::lock_guard lock(t.placed_raw_mu);
+  t.placed_raw.clear();
+}
+}  // namespace detail
+
 namespace {
 // texture_at from the table every thread shares (`desc` is a key:
 // placed_desc_key's).
@@ -1853,6 +2130,19 @@ bool texture_at_cache_on() {
 
 This texture_at(u64 address, const Words& raw) {
   const Words key = placed_desc_key(raw);
+  // Diagnostics: how many resources the filler alone would have added (a
+  // count for the log: placed_filler_twins).
+  if (raw != key && diagnostics()) {
+    Tables& t = tables();
+    std::lock_guard lock(t.placed_raw_mu);
+    if (t.placed_raw.emplace(address, raw).second) {
+      usize others = 0;
+      for (auto it = t.placed_raw.lower_bound({address, Words{}}); it != t.placed_raw.end() && it->first == address;
+           ++it)
+        if (placed_desc_key(it->second) == key) ++others;
+      if (others > 1) g_placed_twins.fetch_add(1, std::memory_order_relaxed);
+    }
+  }
   if (!texture_at_cache_on()) return texture_at_table(address, key);
   thread_local detail::TextureAtCache seen(detail::kTextureAtTlsMax);
   return seen.get_or_insert_with(address, key, &texture_at_table);

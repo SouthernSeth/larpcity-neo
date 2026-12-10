@@ -192,7 +192,11 @@ bool HostList::uses(object::This resource, const std::shared_ptr<resource::HostT
   const host::HostListCalls& c = calls();
   const u32 legal = host::legal_for(copy->flags(), wanted);
   if (copy->rest().has_value()) own_use(copy, wanted);
-  if (c.copyback_writes(legal) && c.deferred_wrote != nullptr) c.deferred_wrote(*this, key(resource), copy);
+  if (c.copyback_writes(legal)) {
+    if (c.deferred_wrote != nullptr) c.deferred_wrote(*this, key(resource), copy);
+    // Diagnostics: a GPU writer of a texture whose lock writes go into its host copy (texevents' lock_written).
+    copy->note_list_write();
+  }
   // (By what the title asks: unordered access to a depth texture, which its host copy's flags do not allow, writes
   // its twin.)
   const bool write = (wanted & host::WRITE_STATES) != 0;

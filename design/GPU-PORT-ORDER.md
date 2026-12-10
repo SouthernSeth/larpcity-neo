@@ -163,3 +163,13 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `resource`'s diagnostics (`gpu/resource.h`, `src/gpu/resource_win.cpp`, `src/gpu/resource_diag.cpp`): the
+  memory line's `census` (host copies by place, kind and size, the largest, the twins asked for or not, the
+  alias pool's textures, the every-16th estimate of placed textures unmapped or still shown), `describe_at`,
+  the 40-bit address warning (once for a texture, once for a buffer), the line of a title texture released
+  while something holds its host copy, the list write notes (`note_list_write` from the host list's `uses`,
+  `take_list_write`), the placed textures asked for with other filler words (`placed_filler_twins`), and
+  `brief`, the creation's `name`, `host_made`, `host_copy_fed`, `title_written`. Built always and kept when
+  `diagnostics()` (`LARP_DIAGNOSTICS`); texevents' `seen` and texture's `host_wrote` and `committed` go
+  through `ResourceHooks` (`texture::install` fills the last two), `regions::pool_ranges` is asked as it is.
+  `refdiff_gpu_resource_diag` compares them with resource.rs and object.rs as they are, on a WARP device.

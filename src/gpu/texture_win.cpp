@@ -99,6 +99,8 @@ void install() noexcept {
   resource::ResourceHooks r = resource::resource_hooks();
   r.texture_forget = &forget;
   r.texture_placed_in_host_written = &placed_in_host_written;
+  r.texture_host_wrote = &host_wrote;
+  r.texture_committed = &committed;
   resource::set_resource_hooks(r);
   draw::DrawHooks d = draw::draw_hooks();
   d.texture_alias = &alias;

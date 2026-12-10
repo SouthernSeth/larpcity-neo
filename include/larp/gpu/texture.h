@@ -267,7 +267,8 @@ bool alias(const list::HostList* list, usize placed, usize source);
 
 // texture.rs in the tables that ask it: ListHooks texture_host_written and
 // texture_committed, MemoryCalls texture_committed, ResourceHooks
-// texture_forget and texture_placed_in_host_written, DrawHooks::
+// texture_forget, texture_placed_in_host_written, texture_host_wrote and
+// texture_committed, DrawHooks::
 // texture_alias. Each table read first, its other entries kept. The resource
 // hooks are set before any resource is made.
 void install() noexcept;
