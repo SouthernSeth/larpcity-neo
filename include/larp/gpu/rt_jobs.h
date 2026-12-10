@@ -183,6 +183,9 @@ struct JobCalls {
   // pieces::readable(at, len, Reader::Header) (null: `at`); bvh::packed_indices(ib) (null: 0).
   u64 (*pieces_readable)(u64 at, u64 len) = nullptr;
   u64 (*packed_indices)(u64 ib) = nullptr;
+  // pieces::header(header, vb): a vertex header outside the vertex buffer's piece is counted (diagnostics; null: not
+  // counted).
+  void (*pieces_header)(u64 header, u64 vb) = nullptr;
   // rt-7's record_jobs: whether passes of ours were recorded (null: none).
   bool (*record_jobs)(const Ready& ready, const list::HostList* list, std::vector<Job> jobs, bool rehydrate) = nullptr;
   // The lines (warn): a build's scratch not in memory the card owns (once), post-build information of another type

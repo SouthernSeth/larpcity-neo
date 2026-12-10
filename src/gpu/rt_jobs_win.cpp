@@ -97,6 +97,7 @@ JobCalls real_job_calls() noexcept {
   c.scratch = [](const list::HostList* l, u64 len) { return l->scratch(len); };
   c.host_compute_lost = [](list::RecordState* state) { reinterpret_cast<draw::State*>(state)->host_compute_lost(); };
   c.pieces_readable = [](u64 at, u64 len) { return pieces::readable(at, len, pieces::Reader::Header); };
+  c.pieces_header = [](u64 header, u64 vb) { pieces::header(header, vb); };
   c.packed_indices = [](u64 ib) { return bvh::packed_indices(ib); };
   c.said_scratch_not_owned = [](u64 at) {
     LARP_LOG(Warn, "gpu", "host ray tracing: a build's scratch is not in memory the card owns; refused",

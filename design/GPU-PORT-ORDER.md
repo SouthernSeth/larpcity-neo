@@ -163,3 +163,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `pieces`' diagnostics (`gpu/pieces.h`): the counts of every call (`counts::k…`), the makings over a
+  live piece's bytes (`made_over`, read from the first object's header), the binds (`made_bind`), the
+  askers of `answer`, `gpu_written` and `arena_asked` (a `std::source_location` for the Rust's
+  `Location`), `ours`, `header`, `copies_waited`, `rects_gone`, `sent` and `report`. Built always and
+  kept when `diagnostics()` (`LARP_DIAGNOSTICS`); its lines go through `PiecesCalls::log`, writers.rs's
+  chain and sparse.rs's counts through `PiecesCalls`, and rt's `header` through `JobCalls`.
+  `refdiff_gpu_pieces_diag` compares them with pieces.rs as it is.

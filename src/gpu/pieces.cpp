@@ -5,10 +5,12 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <format>
 #include <mutex>
 #include <shared_mutex>
+#include <string_view>
 #include <unordered_map>
 
 #include "larp/core/log.h"
@@ -26,6 +28,107 @@ PiecesCalls g_calls;
 std::atomic<u64> g_range[2] = {0, 0};
 std::atomic<usize> g_classes[2] = {0, 0};
 
+// A piece's kind, by its buffer object's class; for the diagnostics only. The class of placed buffers is also that
+// of the title's plain buffer objects whose bind has no vertex, index or constant bit.
+enum class Kind : u8 { Placed = 0, VertexCopy = 1, Other = 2 };
+
+constexpr std::string_view kKinds[3] = {"placed", "vertex copy", "other"};
+// Kind's Debug.
+constexpr std::string_view kKindNames[3] = {"Placed", "VertexCopy", "Other"};
+
+Kind kind_of(usize vtable) {
+  if (vtable != 0 && vtable == g_classes[0].load(kRelaxed)) return Kind::Placed;
+  if (vtable != 0 && vtable == g_classes[1].load(kRelaxed)) return Kind::VertexCopy;
+  return Kind::Other;
+}
+
+// ---- Diagnostics' state ----
+
+// -1: LARP_DIAGNOSTICS decides; 0, 1: set by the tests.
+std::atomic<int> g_diag_forced{-1};
+// The counts since the last report (pieces.rs's FRAME).
+std::atomic<u64> g_frame[counts::kCounts]{};
+
+void add(usize i, u64 n) noexcept {
+  if (diagnostics()) g_frame[i].fetch_add(n, kRelaxed);
+}
+
+// Counts by where in our code they were asked (the Rust's `Askers`: a `&'static Location` and its count, 32 places
+// at most, kept from their first note; the counts taken at each report).
+class Askers {
+ public:
+  void note(const std::source_location& at, u64 n) {
+    std::lock_guard g(lock_);
+    for (Slot& slot : slots_) {
+      if (slot.line == at.line() && slot.column == at.column() &&
+          std::string_view(slot.file) == std::string_view(at.file_name())) {
+        slot.n += n;
+        return;
+      }
+    }
+    if (slots_.size() < 32) slots_.push_back(Slot{at.file_name(), at.line(), at.column(), n});
+  }
+
+  // The counts since the last take, largest first (the first met first among equals), as "where n".
+  std::pair<f64, std::string> take(f64 frames) {
+    std::vector<std::pair<std::string, u64>> v;
+    {
+      std::lock_guard g(lock_);
+      for (Slot& slot : slots_) {
+        const u64 n = std::exchange(slot.n, 0);
+        if (n > 0) v.emplace_back(std::format("{}:{}:{}", slot.file, slot.line, slot.column), n);
+      }
+    }
+    std::stable_sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.second > y.second; });
+    u64 sum = 0;
+    for (const auto& a : v) sum += a.second;
+    std::string named;
+    for (usize i = 0; i < v.size() && i < 8; ++i) {
+      if (i > 0) named += ", ";
+      named += std::format("{} {:.1f}", v[i].first, static_cast<f64>(v[i].second) / frames);
+    }
+    return {static_cast<f64>(sum) / frames, std::move(named)};
+  }
+
+  void clear() {
+    std::lock_guard g(lock_);
+    slots_.clear();
+  }
+
+ private:
+  struct Slot {
+    const char* file;
+    u32 line;
+    u32 column;
+    u64 n;
+  };
+  std::mutex lock_;
+  std::vector<Slot> slots_;
+};
+
+Askers g_answered;
+Askers g_arena_askers;
+Askers g_writers;
+// The first 64 KiB blocks of the arena asked for with no piece since the last line.
+std::mutex g_first_arena_lock;
+std::vector<u64> g_first_arena;
+// Pieces made by bind bit, since the last line.
+std::atomic<u64> g_bind_bits[16]{};
+// Shader writes declared by the piece's bind, since the last line.
+std::mutex g_write_binds_lock;
+std::map<u16, u64> g_write_binds;
+// The classes of the pieces of kind "other" seen, each named once.
+std::mutex g_other_classes_lock;
+std::vector<usize> g_other_classes;
+// Since the start: buffer objects made over bytes of a live piece, by whether the bytes are the first object's
+// exactly or only meet them, and by whether the first object's header is still as it was made; the first of them
+// named (24 since the start).
+std::atomic<u64> g_over[4]{};
+std::mutex g_over_named_lock;
+std::vector<std::string> g_over_named;
+std::atomic<u64> g_named{0};
+std::atomic<bool> g_said_vertex_constant{false};
+
 struct Piece {
   // Which making this is (a copy queued for an older one is dropped).
   u64 id = 0;
@@ -37,10 +140,14 @@ struct Piece {
   usize system = 0;
   usize used = 0;
   usize object = 0;
+  u16 bind = 0;
+  Kind kind = Kind::Other;
   // A program was declared to write it.
   bool written = false;
   // The chunks of its buffer it lies on, where the buffer is a reserved one.
   HostRef span;
+  // A bind was answered from it (diagnostics).
+  bool bound = false;
 
   [[nodiscard]] bool meets(usize a, usize b) const noexcept { return system < b && a < system + std::max<usize>(used, 1); }
 };
@@ -113,6 +220,71 @@ void said_once(std::atomic<bool>& once, const char* text) {
   if (!once.exchange(true)) say(true, text);
 }
 
+// Diagnostics: buffer object `object` is made over bytes of the live piece `old` at `address`: counted by what the
+// two are, the first 24 named with the title's chain at the second making. Whether the first object is still there
+// is read from its header: its memory (+0x18) the piece's system copy and, unless it is a constant buffer (whose
+// +0x38 is a view record), its +0x38 the piece's address. A header that changed is a placed object whose chunk was
+// used again with no end.
+void made_over(u64 address, const Piece& old, u64 made, usize object, usize vtable, usize system, usize len, u16 bind) {
+  const auto word = [&](usize at) -> std::optional<u64> {
+    u8 held[8] = {};
+    if (!g_calls.read_title || !g_calls.read_title(reinterpret_cast<const u8*>(old.object + at), held)) {
+      return std::nullopt;
+    }
+    u64 v = 0;
+    std::memcpy(&v, held, sizeof v);
+    return v;
+  };
+  const bool as_made = word(0x18) == u64{old.system} && ((old.bind & 4) != 0 || word(0x38) == address);
+  const bool same_bytes = old.system == system && old.used == len;
+  const usize which = usize{!same_bytes} * 2 + usize{!as_made};
+  g_over[which].fetch_add(1, kRelaxed);
+  if (g_named.fetch_add(1, kRelaxed) < 24) {
+    const std::string chain = g_calls.title_chain_text ? g_calls.title_chain_text() : std::string();
+    std::string line = std::format(
+        "first: object {:#x} {} bind {:#x} memory {:#x}+{:#x} made {} makings ago, its header {}; second: object "
+        "{:#x} {} bind {:#x} memory {:#x}+{:#x}; by {}",
+        old.object, kKindNames[static_cast<usize>(old.kind)], old.bind, old.system, old.used,
+        made > old.id ? made - old.id : 0, as_made ? "as it was made" : "changed", object,
+        kKindNames[static_cast<usize>(kind_of(vtable))], bind, system, len, chain);
+    std::lock_guard g(g_over_named_lock);
+    g_over_named.push_back(std::move(line));
+  }
+}
+
+// Diagnostics: a piece made with bind `bind`: counted by bit; one with a vertex or index bit and the constant-buffer
+// bit (its +0x38 a record, which the rewritten loads would bind as an address) is named once; a class of kind
+// "other" is named once.
+void made_bind(u16 bind, Kind kind, usize vtable) {
+  for (usize bit = 0; bit < 16; ++bit) {
+    if (((bind >> bit) & 1) != 0) g_bind_bits[bit].fetch_add(1, kRelaxed);
+  }
+  if ((bind & 3) != 0 && (bind & 4) != 0) {
+    add(counts::kVertexConstant, 1);
+    if (!g_said_vertex_constant.exchange(true)) {
+      say(true, std::format("pieces: a buffer with a vertex or index bind and the constant-buffer bit has a piece; its "
+                            "+0x38 is a view record, which the root view loads take for an address (said once; "
+                            "counted) bind={:#x} vtable={:#x}",
+                            bind, vtable));
+    }
+  }
+  if (kind == Kind::Other) {
+    bool first = false;
+    {
+      std::lock_guard g(g_other_classes_lock);
+      if (std::find(g_other_classes.begin(), g_other_classes.end(), vtable) == g_other_classes.end()) {
+        g_other_classes.push_back(vtable);
+        first = true;
+      }
+    }
+    if (first) {
+      say(false, std::format("pieces: a piece of a buffer object of another class than placed buffers and vertex "
+                             "buffers (said once per class) vtable={:#x} bind={:#x}",
+                             vtable, bind));
+    }
+  }
+}
+
 struct State {
   // By first slot.
   std::map<u32, Buffer> buffers;
@@ -173,6 +345,7 @@ struct State {
     while (!resting.empty() && resting.front().first <= finished) {
       Rest rest = std::move(resting.front().second);
       resting.pop_front();
+      add(counts::kSettled, 1);
       if (!rest.own) {
         const auto b = buffers.find(rest.slot);
         if (b != buffers.end() && b->second.free) detail::give(*b->second.free, rest.first, rest.n);
@@ -213,6 +386,7 @@ struct State {
     if (taken.empty()) taken.assign(static_cast<usize>(g_range[1].load(kRelaxed) / kLarge), false);
     const auto slot = free_slots(slots);
     if (!slot) {
+      add(counts::kNoSlot, 1);
       said_once(g_said_slots,
                 "pieces: their address range is full; buffers made from now on are served from title memory (said "
                 "once; counted)");
@@ -235,6 +409,7 @@ struct State {
       resource = g_calls.uav_buffer(size);
     }
     if (!resource) {
+      add(counts::kNoBuffer, 1);
       said_once(g_said_buffer,
                 "pieces: no buffer on the card for more pieces; buffers made from now on are served from title "
                 "memory (said once; counted)");
@@ -258,8 +433,10 @@ struct State {
     buffers.insert_or_assign(*slot, std::move(b));
     if (large) {
       ++large_made;
+      add(counts::kLargeMade, 1);
     } else {
       ++own_made;
+      add(counts::kOwnMade, 1);
     }
     return slot;
   }
@@ -305,6 +482,7 @@ struct State {
       span = g_calls.sparse_span ? g_calls.sparse_span(b->second.sparse, offset, len) : nullptr;
       if (!span) {
         if (b->second.free) detail::give(*b->second.free, first, n);
+        add(counts::kNoBuffer, 1);
         return std::nullopt;
       }
     }
@@ -437,9 +615,13 @@ void wait_for_room(u64 len) {
   std::unique_lock g(g_state_lock);
   const auto full = [len] { return g_state && g_state->bytes > 0 && g_state->bytes + len > kMost; };
   if (full()) {
+    add(counts::kWaits, 1);
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     while (full()) {
-      if (std::chrono::steady_clock::now() >= until) break;
+      if (std::chrono::steady_clock::now() >= until) {
+        add(counts::kWaitTimeouts, 1);
+        break;
+      }
       g_drained.wait_until(g, until);
     }
   }
@@ -456,12 +638,13 @@ void go_up(u64 address, u64 id, usize system, usize len, u64 at) {
   wait_for_room(len);
   const auto cut = upload(len);
   if (!cut) {
+    add(counts::kNoUpload, 1);
     said_once(g_said_upload, "pieces: no upload memory; a piece's bytes did not go up (said once; counted)");
     release_room(len);
     return;
   }
-  if (g_calls.read_title) {
-    (void)g_calls.read_title(reinterpret_cast<const u8*>(system), std::span<u8>(cut->data, len));
+  if (!g_calls.read_title || !g_calls.read_title(reinterpret_cast<const u8*>(system), std::span<u8>(cut->data, len))) {
+    add(counts::kUnreadable, 1);
   }
   std::lock_guard g(g_state_lock);
   State& s = state_or_new();
@@ -514,17 +697,21 @@ void classes(usize placed, usize vertex) noexcept {
 }
 
 std::optional<u64> make(usize object, usize vtable, usize system, usize len, u16 bind) {
-  (void)vtable;
-  (void)bind;
   if (g_range[1].load(kRelaxed) == 0) return std::nullopt;
   if (!in_arena(system, std::max<usize>(len, 1))) {
     // The object was made before, over memory in the arena, and not ended since: that piece is not its any more.
     std::lock_guard g(g_state_lock);
     if (g_state) {
-      if (const auto old = g_state->by_object.find(object); old != g_state->by_object.end()) g_state->release(old->second);
+      if (const auto old = g_state->by_object.find(object); old != g_state->by_object.end()) {
+        g_state->release(old->second);
+        add(counts::kRemade, 1);
+      }
     }
     return std::nullopt;
   }
+  const bool diag = diagnostics();
+  const auto began = diag ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+  const Kind kind = kind_of(vtable);
   const u64 plen = (std::max<u64>(len, 1) + kUnit - 1) / kUnit * kUnit;
   std::vector<SettledDrop> settled_drop;
   u64 address = 0;
@@ -534,20 +721,52 @@ std::optional<u64> make(usize object, usize vtable, usize system, usize len, u16
     State& s = state_or_new();
     settled_drop = s.settle();
     // The same object made again with no end between: its piece is not the title's any more.
-    if (const auto old = s.by_object.find(object); old != s.by_object.end()) s.release(old->second);
+    if (const auto old = s.by_object.find(object); old != s.by_object.end()) {
+      s.release(old->second);
+      add(counts::kRemade, 1);
+    }
+    if (diag) {
+      const std::vector<u64> meeting = s.meeting(system, system + std::max<usize>(len, 1));
+      if (!meeting.empty()) {
+        add(counts::kOverLive, 1);
+        usize twice = 0;
+        for (const u64 a : meeting) {
+          const auto p = s.pieces.find(a);
+          if (p == s.pieces.end()) continue;
+          const usize to = std::min(system + len, p->second.system + p->second.used);
+          const usize from = std::max(system, p->second.system);
+          twice = std::max(twice, to > from ? to - from : 0);
+        }
+        add(counts::kOverBytes, twice);
+        for (const u64 a : meeting) {
+          const auto p = s.pieces.find(a);
+          if (p != s.pieces.end()) made_over(a, p->second, s.next_id, object, vtable, system, len, bind);
+        }
+      }
+    }
     auto room = s.room(plen);
-    if (!room) return std::nullopt;
+    if (!room) {
+      add(counts::kRefused, 1);
+      return std::nullopt;
+    }
     address = slot_address(room->slot) + room->offset;
     s.next_id += 1;
     id = s.next_id;
-    s.pieces.insert_or_assign(address, Piece{id, room->slot, room->offset, plen, system, len, object, false,
-                                             std::move(room->span)});
+    s.pieces.insert_or_assign(address, Piece{id, room->slot, room->offset, plen, system, len, object, bind, kind, false,
+                                             std::move(room->span), false});
     const usize last = (system + std::max<usize>(len, 1) - 1) / kReach;
     for (usize part = system / kReach; part <= last; ++part) s.by_system[part].push_back(address);
     s.by_object[object] = address;
   }
   if (!settled_drop.empty()) reap(std::move(settled_drop));
+  add(counts::kMade + static_cast<usize>(kind), 1);
+  if (diag) made_bind(bind, kind, vtable);
   go_up(address, id, system, len, 0);
+  add(counts::kMadeBytes, len);
+  if (diag) {
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began);
+    add(counts::kMadeUs, static_cast<u64>(us.count()));
+  }
   return address;
 }
 
@@ -562,8 +781,9 @@ void ended(usize object, usize system) {
   if (!g_state) return;
   if (const auto a = g_state->by_object.find(object); a != g_state->by_object.end()) {
     g_state->release(a->second);
-  } else {
-    (void)in_arena(system, 1);  // counted (diagnostics) where in the arena
+    add(counts::kEnded, 1);
+  } else if (in_arena(system, 1)) {
+    add(counts::kEndedNoPiece, 1);
   }
 }
 
@@ -603,32 +823,66 @@ void filled(usize system, usize len) {
   {
     std::lock_guard g(g_state_lock);
     if (!g_state) return;
+    const bool diag = diagnostics();
     const usize a = system;
     const usize b = system + len;
     for (const u64 address : g_state->meeting(a, b)) {
       const auto p = g_state->pieces.find(address);
       if (p == g_state->pieces.end()) continue;
+      if (diag && p->second.bound) {
+        add(counts::kFilledBound, 1);
+        p->second.bound = false;
+      }
       const usize from = std::max(a, p->second.system);
       const usize to = std::min(b, p->second.system + p->second.used);
       if (to > from) found.push_back(Found{address, p->second.id, from, to - from, u64{from - p->second.system}});
     }
   }
-  for (const Found& f : found) go_up(f.address, f.id, f.from, f.n, f.at);
+  if (found.empty()) add(counts::kFillsNoPiece, 1);
+  for (const Found& f : found) {
+    go_up(f.address, f.id, f.from, f.n, f.at);
+    add(counts::kFills, 1);
+    add(counts::kFillBytes, f.n);
+  }
 }
 
 void released(usize system, usize len) {
   if (g_range[1].load(kRelaxed) == 0) return;
   std::lock_guard g(g_state_lock);
   if (!g_state) return;
-  for (const u64 address : g_state->meeting(system, system + std::max<usize>(len, 1))) g_state->release(address);
+  for (const u64 address : g_state->meeting(system, system + std::max<usize>(len, 1))) {
+    g_state->release(address);
+    add(counts::kReleased, 1);
+  }
 }
 
-ShadowRef answer(u64 address) {
+ShadowRef answer(u64 address, const std::source_location& caller) {
   if (!holds(address, 1)) return nullptr;
-  std::shared_lock shadows(g_shadows_lock);
-  const u32 slot = slot_of(address);
-  if (slot >= g_shadows.size()) return nullptr;
-  return g_shadows[slot];
+  ShadowRef shadow;
+  {
+    std::shared_lock shadows(g_shadows_lock);
+    const u32 slot = slot_of(address);
+    if (slot >= g_shadows.size()) return nullptr;
+    shadow = g_shadows[slot];
+  }
+  if (diagnostics()) {
+    g_answered.note(caller, 1);
+    std::lock_guard g(g_state_lock);
+    if (g_state) {
+      if (const auto* p = g_state->at(address)) g_state->pieces.find(p->first)->second.bound = true;
+    }
+  }
+  return shadow;
+}
+
+void arena_asked(u64 address, const std::source_location& caller) {
+  if (!diagnostics()) return;
+  g_arena_askers.note(caller, 1);
+  std::lock_guard g(g_first_arena_lock);
+  if (g_first_arena.size() < 8 &&
+      std::find(g_first_arena.begin(), g_first_arena.end(), address >> 16) == g_first_arena.end()) {
+    g_first_arena.push_back(address >> 16);
+  }
 }
 
 std::optional<u64> system(u64 address) {
@@ -641,36 +895,56 @@ std::optional<u64> system(u64 address) {
 }
 
 u64 readable(u64 at, u64 len, Reader reader) {
-  (void)reader;
   if (!holds(at, len)) return at;
   std::lock_guard g(g_state_lock);
   const auto* p = g_state ? g_state->at(at) : nullptr;
-  if (p == nullptr) return at;
+  if (p == nullptr) {
+    add(counts::kReadNoPiece, 1);
+    return at;
+  }
+  add(counts::kReads + static_cast<usize>(reader), 1);
+  if (p->second.written) add(counts::kReadsWritten + static_cast<usize>(reader), 1);
   return u64{p->second.system} + (at - p->first);
 }
 
 std::optional<u64> readable_unwritten(u64 at, u64 len, Reader reader) {
-  (void)reader;
   if (!holds(at, len)) return at;
   std::lock_guard g(g_state_lock);
   const auto* p = g_state ? g_state->at(at) : nullptr;
-  if (p == nullptr) return at;
+  if (p == nullptr) {
+    add(counts::kReadNoPiece, 1);
+    return at;
+  }
   if (p->second.written) return std::nullopt;
+  add(counts::kReads + static_cast<usize>(reader), 1);
   return u64{p->second.system} + (at - p->first);
 }
 
-void gpu_written(u64 address, u64 len) {
-  (void)len;
-  std::lock_guard g(g_state_lock);
+void gpu_written(u64 address, u64 len, const std::source_location& caller) {
+  std::unique_lock g(g_state_lock);
   if (!g_state) return;
   const auto* p = g_state->at(address);
-  if (p == nullptr) return;
-  g_state->pieces.find(p->first)->second.written = true;
+  if (p == nullptr) {
+    add(counts::kWritesNoPiece, 1);
+    return;
+  }
+  Piece& piece = g_state->pieces.find(p->first)->second;
+  piece.written = true;
+  if (diagnostics()) {
+    g_writers.note(caller, 1);
+    add(counts::kWrites + static_cast<usize>(piece.kind), 1);
+    add(counts::kWriteBytes, len);
+    const u16 bind = piece.bind;
+    g.unlock();
+    std::lock_guard binds(g_write_binds_lock);
+    g_write_binds[bind] += 1;
+  }
 }
 
 void refused(Refused what, u64 at, u64 len) {
   static constexpr const char* kRefusals[3] = {"post-build sizes", "list writes", "title copies in memory"};
   const usize k = static_cast<usize>(what);
+  add(counts::kRefusedWrites + k, 1);
   if (!g_said_refused[k].exchange(true)) {
     say(true, std::format("pieces: a write of the layer's own at a piece's address is refused ({}; said once per "
                           "kind, counted) at={:#x} len={}",
@@ -679,16 +953,251 @@ void refused(Refused what, u64 at, u64 len) {
 }
 
 std::optional<u64> alias_source(usize object, u64 size) {
-  (void)size;
   if (g_range[1].load(kRelaxed) == 0) return std::nullopt;
   std::lock_guard g(g_state_lock);
   if (!g_state) return std::nullopt;
   const auto a = g_state->by_object.find(object);
-  if (a == g_state->by_object.end()) return std::nullopt;
+  if (a == g_state->by_object.end()) {
+    add(counts::kAliasNoPiece, 1);
+    return std::nullopt;
+  }
+  if (const auto* p = g_state->at(a->second); p != nullptr && a->second - p->first + size > p->second.len) {
+    add(counts::kAliasPastEnd, 1);
+  }
   return a->second;
 }
 
+// ---- Diagnostics ----
+
+bool diagnostics() noexcept {
+  const int forced = g_diag_forced.load(kRelaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
+
+void ours(usize at, usize len, Ours kind) {
+  if (!diagnostics()) return;
+  if (g_range[1].load(kRelaxed) == 0 || !in_arena(at, std::max<usize>(len, 1))) return;
+  bool meets = false;
+  {
+    std::lock_guard g(g_state_lock);
+    meets = g_state && !g_state->meeting(at, at + std::max<usize>(len, 1)).empty();
+  }
+  if (meets) add(counts::kOurs + static_cast<usize>(kind), 1);
+}
+
+void header(u64 header, u64 vb) {
+  if (!diagnostics() || !holds(vb, 1)) return;
+  std::lock_guard g(g_state_lock);
+  if (!g_state) return;
+  const auto* h = g_state->at(header);
+  const auto* v = g_state->at(vb);
+  if (h == nullptr || v == nullptr || h->first != v->first) add(counts::kHeaderOutside, 1);
+}
+
+void copies_waited() noexcept { add(counts::kCopyWaits, 1); }
+
+void rects_gone() noexcept { add(counts::kRectsGone, 1); }
+
+void sent(std::span<const CopyUp> copies) noexcept {
+  if (!diagnostics()) return;
+  u64 bytes = 0;
+  for (const CopyUp& c : copies) bytes += c.len;
+  add(counts::kUploaded, copies.size());
+  add(counts::kUploadedBytes, bytes);
+}
+
+void report(f64 frames) {
+  if (!diagnostics() || g_range[1].load(kRelaxed) == 0) return;
+  namespace k = counts;
+  std::array<u64, k::kCounts> c{};
+  for (usize i = 0; i < k::kCounts; ++i) c[i] = g_frame[i].exchange(0, kRelaxed);
+  const auto per = [&](usize i) { return static_cast<f64>(c[i]) / frames; };
+  const auto mb = [&](usize i) { return static_cast<f64>(c[i]) / 1e6 / frames; };
+  usize live = 0;
+  u64 live_bytes = 0;
+  usize large = 0;
+  usize own = 0;
+  usize resting = 0;
+  u64 waiting = 0;
+  {
+    std::lock_guard g(g_state_lock);
+    if (g_state) {
+      live = g_state->pieces.size();
+      for (const auto& [a, p] : g_state->pieces) live_bytes += p.len;
+      for (const auto& [slot, b] : g_state->buffers) (b.free ? large : own) += 1;
+      resting = g_state->resting.size();
+      waiting = g_state->bytes;
+    }
+  }
+  say(false,
+      std::format(
+          "  pieces per frame: made {:.2f} placed, {:.2f} vertex copies, {:.2f} other ({:.2f} MB, {:.2f} ms on the "
+          "making threads); vertex copies' fills {:.2f} ({:.3f} MB), fills with no piece {:.2f}; copies sent up {:.2f} "
+          "({:.2f} MB); released by the allocator {:.2f}, at their object's end {:.2f} (ends of objects in the arena "
+          "with no piece {:.2f}), at their object's making again {:.2f}; spaces free again once the submissions "
+          "started at their release finished {:.2f}; buffer objects made over bytes a live piece has {:.2f} ({:.3f} "
+          "MB of such bytes); large buffers made {:.3f}, own buffers made {:.3f}; now {} pieces ({} MB), {} large "
+          "buffers, {} own buffers, {} spaces waiting, {:.1f} MB up waiting; refused (served from title memory) {}: "
+          "no slot {}, no buffer {}; upload memory refused {}, reads not all there {}, waits for upload memory {:.2f} "
+          "({:.2f} gave up after 1 s)",
+          per(k::kMade), per(k::kMade + 1), per(k::kMade + 2), mb(k::kMadeBytes),
+          static_cast<f64>(c[k::kMadeUs]) / 1e3 / frames, per(k::kFills), mb(k::kFillBytes), per(k::kFillsNoPiece),
+          per(k::kUploaded), mb(k::kUploadedBytes), per(k::kReleased), per(k::kEnded), per(k::kEndedNoPiece),
+          per(k::kRemade), per(k::kSettled), per(k::kOverLive), mb(k::kOverBytes), per(k::kLargeMade), per(k::kOwnMade),
+          live, live_bytes >> 20, large, own, resting, static_cast<f64>(waiting) / 1e6, c[k::kRefused], c[k::kNoSlot],
+          c[k::kNoBuffer], c[k::kNoUpload], c[k::kUnreadable], per(k::kWaits), per(k::kWaitTimeouts)));
+  const SparseCounts n = g_calls.sparse_counts ? g_calls.sparse_counts() : SparseCounts{};
+  const auto mib = [](u64 b) { return static_cast<f64>(b) / static_cast<f64>(u64{1} << 20); };
+  // What the live pieces would hold with memory in steps of each size: the steps any piece lies on (the pieces are
+  // in address order).
+  constexpr u64 kSteps[4] = {u64{64} << 10, u64{256} << 10, u64{1} << 20, u64{4} << 20};
+  u64 on_steps[4] = {};
+  {
+    std::lock_guard g(g_state_lock);
+    if (g_state) {
+      u64 next[4] = {};
+      for (const auto& [address, p] : g_state->pieces) {
+        for (usize i = 0; i < 4; ++i) {
+          const u64 step = kSteps[i];
+          const u64 first = std::max(address / step, next[i]);
+          const u64 end = (address + p.len + step - 1) / step;
+          if (end > first) {
+            on_steps[i] += (end - first) * step;
+            next[i] = end;
+          }
+        }
+      }
+    }
+  }
+  say(false, std::format(
+                 "  pieces, the large buffers as reserved buffers with memory where pieces lie (tiled resources tier "
+                 "{}; from tier 2): {} alive ({:.0f} MB reserved, {:.1f} MB with memory in {} chunks mapped); per "
+                 "frame: chunks mapped {:.2f}, unmapped {:.2f}, the copy queue told to wait for mappings {:.2f}; since "
+                 "the start: pieces refused for want of a chunk's memory {} (expected 0), large buffers made whole "
+                 "instead {}; the live pieces lie on {:.0f} MB in steps of 64 KiB, {:.0f} of 256 KiB, {:.0f} of 1 "
+                 "MiB, {:.0f} of 4 MiB (own buffers with them)",
+                 n.tier, n.buffers, mib(n.reserved), mib(n.held), n.mapped, static_cast<f64>(n.maps) / frames,
+                 static_cast<f64>(n.unmaps) / frames, per(k::kCopyWaits), n.refused, n.whole, mib(on_steps[0]),
+                 mib(on_steps[1]), mib(on_steps[2]), mib(on_steps[3])));
+  const auto [answered, answerers] = g_answered.take(frames);
+  const auto [arena, arena_askers] = g_arena_askers.take(frames);
+  std::vector<u64> first;
+  {
+    std::lock_guard g(g_first_arena_lock);
+    first = std::exchange(g_first_arena, {});
+  }
+  std::string blocks;
+  for (usize i = 0; i < first.size(); ++i) blocks += std::format("{}{:#x}", i > 0 ? ", " : "", first[i] << 16);
+  say(false, std::format("  pieces per frame, lookups answered from pieces {:.0f} ({}; a bind kept by a draw's memo or "
+                         "a staged view asks once); arena addresses with no piece answered as title memory {:.1f} ({}; "
+                         "the first blocks: {})",
+                         answered, answerers, arena, arena_askers, blocks));
+  const auto [writes, writers] = g_writers.take(frames);
+  std::map<u16, u64> binds;
+  {
+    std::lock_guard g(g_write_binds_lock);
+    binds = std::exchange(g_write_binds, {});
+  }
+  std::string kinds;
+  for (usize i = 0; i < 3; ++i) kinds += std::format("{}{} {:.2f}", i > 0 ? ", " : "", kKinds[i], per(k::kWrites + i));
+  std::string by_bind;
+  for (const auto& [b, m] : binds) {
+    by_bind += std::format("{}{:#x} {:.2f}", by_bind.empty() ? "" : ", ", b, static_cast<f64>(m) / frames);
+  }
+  say(false, std::format("  pieces per frame, shader writes declared into pieces {:.2f} ({}; {:.2f} MB), by kind {}, "
+                         "by bind {}; into the range with no piece {:.2f}",
+                         writes, writers, mb(k::kWriteBytes), kinds, by_bind, per(k::kWritesNoPiece)));
+  constexpr std::string_view kReaders[6] = {"fills",          "constant views", "rectangles",
+                                            "vertex headers", "packed indices", "maps"};
+  constexpr std::string_view kRefusals[3] = {"post-build sizes", "list writes", "title copies in memory"};
+  std::string reads;
+  std::string reads_written;
+  for (usize i = 0; i < 6; ++i) {
+    reads += std::format("{}{} {:.2f}", i > 0 ? ", " : "", kReaders[i], per(k::kReads + i));
+    reads_written += std::format("{}{} {:.2f}", i > 0 ? ", " : "", kReaders[i], per(k::kReadsWritten + i));
+  }
+  std::string refusals;
+  for (usize i = 0; i < 3; ++i) {
+    refusals += std::format("{}{} {:.2f}", i > 0 ? ", " : "", kRefusals[i], per(k::kRefusedWrites + i));
+  }
+  say(false, std::format("  pieces per frame, the layer's reads at a piece's address, from its system copy: {}; of "
+                         "pieces a program was declared to write (the card's bytes differ): {}; at an address of the "
+                         "range with no piece {:.2f}; rectangles whose system copy was gone at submission (not drawn) "
+                         "{:.2f}; writes of ours refused (expected 0): {}; writes of ours into a live piece's system "
+                         "copy (expected 0): bottom-of-pipe {:.2f}, title copies {:.2f}",
+                         reads, reads_written, per(k::kReadNoPiece), per(k::kRectsGone), refusals, per(k::kOurs),
+                         per(k::kOurs + 1)));
+  std::string bits;
+  for (usize bit = 0; bit < 16; ++bit) {
+    const u64 m = g_bind_bits[bit].exchange(0, kRelaxed);
+    if (m > 0) {
+      bits += std::format("{}{:#x} {:.2f}", bits.empty() ? "" : ", ", u32{1} << bit, static_cast<f64>(m) / frames);
+    }
+  }
+  say(false, std::format("  pieces per frame, the title's premises: pieces made by bind bit {}; with a vertex or index "
+                         "bit and the constant-buffer bit {:.2f} (expected 0); vertex copies filled again after a "
+                         "lookup answered from them {:.2f} (expected 0); ray-tracing vertex headers outside the vertex "
+                         "buffer's piece {:.2f}; compute graph sources with no piece {:.2f}, asking past their piece's "
+                         "end {:.2f}",
+                         bits.empty() ? std::string("none") : bits, per(k::kVertexConstant), per(k::kFilledBound),
+                         per(k::kHeaderOutside), per(k::kAliasNoPiece), per(k::kAliasPastEnd)));
+  u64 over[4];
+  for (usize i = 0; i < 4; ++i) over[i] = g_over[i].load(kRelaxed);
+  if (over[0] > 0 || over[1] > 0 || over[2] > 0 || over[3] > 0) {
+    say(false, std::format("  pieces, buffer objects made over bytes of a live piece since the start: over the same "
+                           "bytes, the first object's header as it was made {}, changed {}; over other bytes that "
+                           "meet them, as it was made {}, changed {}",
+                           over[0], over[1], over[2], over[3]));
+    std::vector<std::string> named;
+    {
+      std::lock_guard g(g_over_named_lock);
+      named = std::exchange(g_over_named, {});
+    }
+    for (const std::string& line : named)
+      say(false, "  pieces, a buffer object made over bytes of a live piece: " + line);
+  }
+}
+
 namespace detail {
+
+void set_diagnostics(std::optional<bool> on) noexcept { g_diag_forced.store(on ? (*on ? 1 : 0) : -1, kRelaxed); }
+
+std::array<u64, counts::kCounts> frame_counts() noexcept {
+  std::array<u64, counts::kCounts> c{};
+  for (usize i = 0; i < counts::kCounts; ++i) c[i] = g_frame[i].load(kRelaxed);
+  return c;
+}
+
+void reset_diagnostics() {
+  for (auto& c : g_frame) c.store(0, kRelaxed);
+  g_answered.clear();
+  g_arena_askers.clear();
+  g_writers.clear();
+  {
+    std::lock_guard g(g_first_arena_lock);
+    g_first_arena.clear();
+  }
+  for (auto& b : g_bind_bits) b.store(0, kRelaxed);
+  {
+    std::lock_guard g(g_write_binds_lock);
+    g_write_binds.clear();
+  }
+  {
+    std::lock_guard g(g_other_classes_lock);
+    g_other_classes.clear();
+  }
+  for (auto& o : g_over) o.store(0, kRelaxed);
+  {
+    std::lock_guard g(g_over_named_lock);
+    g_over_named.clear();
+  }
+  g_named.store(0, kRelaxed);
+  g_said_vertex_constant.store(false, kRelaxed);
+}
 
 void reset_for_tests() {
   {

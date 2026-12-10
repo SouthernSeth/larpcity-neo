@@ -693,6 +693,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/titleviews_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/watch_test.cpp $<$<PLATFORM_ID:Windows>:tests/unit/gpu/watch_install_test.cpp>)
   target_sources(larp_unit PRIVATE tests/unit/gpu/pieces_test.cpp $<$<PLATFORM_ID:Windows>:tests/unit/gpu/pieces_install_test.cpp>)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/pieces_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/draw_test.cpp tests/unit/gpu/draw_copies_test.cpp tests/unit/gpu/draw_set_test.cpp tests/unit/gpu/draw_prep_test.cpp tests/unit/gpu/draw_ready_test.cpp tests/unit/gpu/draw_lists_test.cpp tests/unit/gpu/draw_tables_test.cpp tests/unit/gpu/draw_entries_test.cpp tests/unit/gpu/draw_heap_test.cpp tests/unit/gpu/draw_roots_test.cpp tests/unit/gpu/draw_bind_test.cpp tests/unit/gpu/draw_dispatch_test.cpp tests/unit/gpu/draw_draw_test.cpp tests/unit/gpu/draw_rects_test.cpp tests/unit/gpu/draw_indirect_test.cpp tests/unit/gpu/draw_install_test.cpp)
   # larp-gpu: the frame-presentation modules.
   target_sources(larp_unit PRIVATE tests/unit/gpu/mfg_test.cpp
@@ -1488,6 +1489,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_pieces COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-pieces -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_pieces_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_pieces_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # pieces.rs's diagnostics: the counts, the makings over a live piece's bytes, the binds, the askers and the report
+  # (tools/refdiff_gpu_pieces_diag.cpp; refdiff-rs runs pieces.rs as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_pieces_diag.cpp)
+  add_test(NAME refdiff_gpu_pieces_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-pieces-diag -DARGS=300
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_pieces_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_pieces_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # draw.rs's State::rectangles (tools/refdiff_gpu_draw_rects.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_draw_rects.cpp)

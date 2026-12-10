@@ -431,8 +431,9 @@ std::expected<Geometry, Refusal> geometry(u64 g, std::vector<std::tuple<Copy, u6
     if (quantised) {
       if (d.vb < kHeader) return std::unexpected(Refusal::Header);
       const u64 header_at = d.vb - kHeader;
-      // (pieces::header counts for diagnostics builds: nothing here.) A piece's address is not memory: its system
-      // copy is read.
+      // A piece's address is not memory: its system copy is read, and a header outside the vertex buffer's piece is
+      // counted (pieces::header, diagnostics).
+      if (g_calls.pieces_header != nullptr) g_calls.pieces_header(header_at, d.vb);
       const u64 readable =
           g_calls.pieces_readable != nullptr ? g_calls.pieces_readable(header_at, kHeader) : header_at;
       if (!read<std::array<u32, 8>>(readable)) return std::unexpected(Refusal::Header);

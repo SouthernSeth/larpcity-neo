@@ -345,12 +345,15 @@ int gpu_pieces_run(int argc, char** argv) {
   c.log = log_line;
   const PiecesCalls before = pieces_calls();
   set_pieces_calls(c);
+  // The release's pieces.rs: its diagnostics off in every build.
+  detail::set_diagnostics(false);
   for (u64 i = 0; i < n; ++i) {
     g_said.clear();
     one_case();
     std::printf("%llu:%s\n", static_cast<unsigned long long>(i), g_said.c_str());
   }
   detail::reset_for_tests();
+  detail::set_diagnostics(std::nullopt);
   set_pieces_calls(before);
   return 0;
 }

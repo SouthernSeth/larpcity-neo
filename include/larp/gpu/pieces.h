@@ -1,7 +1,12 @@
-// Port of larp-gpu pieces.rs (rel-src 06c7b857), the release's code (the
-// diagnostics counts, `ours`, `arena_asked`, the askers and the report are
-// not ported: without diagnostics every count is dropped, so `header`,
-// `copies_waited`, `rects_gone` and `sent` do nothing).
+// Port of larp-gpu pieces.rs (rel-src 06c7b857). Its diagnostics (the counts
+// of every call, `made_over`, `made_bind`, the askers of `answer`,
+// `gpu_written` and `arena_asked`, `ours`, `header`, `copies_waited`,
+// `rects_gone`, `sent` and the frame lines of `report`) are built always and
+// kept when `diagnostics()`: in LARP_DIAGNOSTICS builds, or as the tests set
+// it. Their lines go through PiecesCalls::log as the module's others do; what
+// they ask of writers.rs (the title's chain) and sparse.rs (the reserved
+// buffers' counts) goes through PiecesCalls, null: not there. A caller the
+// Rust tracks (`#[track_caller]`, `Location`) is a std::source_location.
 //
 // Pieces: a buffer object the title makes over memory in the arena gets an
 // address in a reserved range instead (its "piece"), a place in a buffer on
@@ -18,9 +23,11 @@
 // are opaque `HostRef`s here.
 #pragma once
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <string>
 #include <utility>
@@ -59,6 +66,24 @@ inline constexpr usize kReach = usize{1} << 16;
 // pieces::Reader and pieces::Refused.
 enum class Reader : u8 { Fill = 0, Constants = 1, Rects = 2, Header = 3, PackedIndices = 4, Map = 5 };
 enum class Refused : u8 { PostBuild = 0, ListWrite = 1, TitleCopy = 2 };
+// pieces::Ours (diagnostics): a write of ours into title memory the layer makes for the card's work, a list's
+// bottom-of-pipe write (queue.rs) or a title copy carried out in memory (host.rs's copy_mapped).
+enum class Ours : u8 { BottomOfPipe = 0, TitleCopy = 1 };
+
+// sparse::Counts of Class::Geometry (diagnostics: the report's second line): the device's tiled resources tier (0:
+// none, or not asked yet); reserved buffers alive, their bytes, bytes with memory, chunks mapped; since the start,
+// buffers made whole in place of reserved ones and spans refused; since the last report, chunks mapped, unmapped.
+struct SparseCounts {
+  i32 tier = 0;
+  u64 buffers = 0;
+  u64 reserved = 0;
+  u64 held = 0;
+  u64 mapped = 0;
+  u64 whole = 0;
+  u64 refused = 0;
+  u64 maps = 0;
+  u64 unmaps = 0;
+};
 
 // host.rs's CopyUp of class CopyClass::Pieces (3): `len` bytes of upload buffer `from` at `offset` to `to` at `at`.
 inline constexpr u8 kCopyClassPieces = 3;
@@ -119,6 +144,12 @@ struct PiecesCalls {
   bool (*read_title)(const u8* src, std::span<u8> dst) = nullptr;
   // The module's lines (tracing's debug/warn): `warn` false is a debug line. Unset: core log.
   void (*log)(bool warn, const std::string& text) = nullptr;
+  // Diagnostics: writers::chain_text(&writers::title_chain()), the title's frames at a making over a live piece's
+  // bytes (null: none, ""); sparse::counts(Class::Geometry), taken at each report (null: all 0). Neither is set yet:
+  // writers.rs is not ported, and sparse.cpp keeps its maps and unmaps since the start (detail::counts), where
+  // sparse.rs's diagnostics take them at each report.
+  std::string (*title_chain_text)() = nullptr;
+  SparseCounts (*sparse_counts)() = nullptr;
 };
 
 [[nodiscard]] const PiecesCalls& pieces_calls() noexcept;
@@ -148,25 +179,86 @@ void ended(usize object, usize system);
 void filled(usize system, usize len);
 // `[system, system + len)` of the arena was released: the pieces meeting it are released.
 void released(usize system, usize len);
-// The host copy object of the slot holding `address` (null: none, or not a piece's address).
-[[nodiscard]] ShadowRef answer(u64 address);
+// The host copy object of the slot holding `address` (null: none, or not a piece's address). Diagnostics: counted by
+// `caller`, and the piece is marked bound.
+[[nodiscard]] ShadowRef answer(u64 address, const std::source_location& caller = std::source_location::current());
 // The system copy's address of a piece's address.
 [[nodiscard]] std::optional<u64> system(u64 address);
 // Where the layer reads `[at, at + len)`: a piece's address in its system copy, else `at`.
 [[nodiscard]] u64 readable(u64 at, u64 len, Reader reader);
 // readable, nullopt where a program was declared to write the piece.
 [[nodiscard]] std::optional<u64> readable_unwritten(u64 at, u64 len, Reader reader);
-// A program was declared to write `[address, address + len)`.
-void gpu_written(u64 address, u64 len);
+// A program was declared to write `[address, address + len)`. Diagnostics: counted by `caller`, kind and bind.
+void gpu_written(u64 address, u64 len, const std::source_location& caller = std::source_location::current());
 // A write of the layer's own at a piece's address is refused (said once per kind).
 void refused(Refused what, u64 at, u64 len);
 // The piece of buffer object `object` (an alias's source).
 [[nodiscard]] std::optional<u64> alias_source(usize object, u64 size);
-// Counts only (diagnostics): nothing in the release.
-inline void header(u64, u64) noexcept {}
-inline void copies_waited() noexcept {}
-inline void rects_gone() noexcept {}
-inline void sent(std::span<const CopyUp>) noexcept {}
+
+// ---- Diagnostics: counts only (nothing kept when `diagnostics()` is false) ----
+
+// Whether the diagnostics are kept (LARP_DIAGNOSTICS, or as the tests set it).
+[[nodiscard]] bool diagnostics() noexcept;
+// An address of the arena reached the card with no piece behind it (shadow's `found`): counted with its asker, the
+// first 8 blocks of 64 KiB since the last report named.
+void arena_asked(u64 address, const std::source_location& caller);
+// A write of ours into `[at, at + len)` that meets a live piece's system copy is counted.
+void ours(usize at, usize len, Ours kind);
+// The ray-tracing input reads the 32 bytes before the vertex buffer at `vb` from `header`: counted when `vb` is a
+// piece's and the header lies outside that piece.
+void header(u64 header, u64 vb);
+// The copy queue was told to wait for tile mappings of the pieces' buffers (Host::copies_behind_tiles).
+void copies_waited() noexcept;
+// The rectangle expansion found a piece's system copy gone at submission.
+void rects_gone() noexcept;
+// The copies a submission sent up (Host::pieces_send).
+void sent(std::span<const CopyUp> copies) noexcept;
+// The frame lines, with the range open (copystat's report; `frames` since the last).
+void report(f64 frames);
+
+// pieces.rs's `at` module: where each count is in the counts since the last report.
+namespace counts {
+inline constexpr usize kMade = 0;  // by kind (placed, vertex copy, other), 3
+inline constexpr usize kMadeBytes = 3;
+inline constexpr usize kMadeUs = 4;
+inline constexpr usize kOverLive = 5;
+inline constexpr usize kRefused = 6;
+inline constexpr usize kNoSlot = 7;
+inline constexpr usize kNoBuffer = 8;
+inline constexpr usize kLargeMade = 9;
+inline constexpr usize kOwnMade = 10;
+inline constexpr usize kReleased = 11;
+inline constexpr usize kSettled = 12;
+inline constexpr usize kFills = 13;
+inline constexpr usize kFillBytes = 14;
+inline constexpr usize kFillsNoPiece = 15;
+inline constexpr usize kFilledBound = 16;
+inline constexpr usize kNoUpload = 17;
+inline constexpr usize kUnreadable = 18;
+inline constexpr usize kWaits = 19;
+inline constexpr usize kWaitTimeouts = 20;
+inline constexpr usize kReads = 21;         // by Reader, 6
+inline constexpr usize kReadsWritten = 27;  // by Reader, 6
+inline constexpr usize kReadNoPiece = 33;
+inline constexpr usize kWrites = 34;  // by kind, 3
+inline constexpr usize kWriteBytes = 37;
+inline constexpr usize kWritesNoPiece = 38;
+inline constexpr usize kRefusedWrites = 39;  // by Refused, 3
+inline constexpr usize kOurs = 42;           // by Ours, 2
+inline constexpr usize kAliasNoPiece = 44;
+inline constexpr usize kAliasPastEnd = 45;
+inline constexpr usize kHeaderOutside = 46;
+inline constexpr usize kVertexConstant = 47;
+inline constexpr usize kUploaded = 48;
+inline constexpr usize kUploadedBytes = 49;
+inline constexpr usize kRemade = 50;
+inline constexpr usize kOverBytes = 51;
+inline constexpr usize kEnded = 52;
+inline constexpr usize kEndedNoPiece = 53;
+inline constexpr usize kCopyWaits = 54;
+inline constexpr usize kRectsGone = 55;
+inline constexpr usize kCounts = 56;
+}  // namespace counts
 
 namespace detail {
 // Back to the state before `open` (tests and refdiff; the once-per-process lines stay said).
@@ -174,6 +266,12 @@ void reset_for_tests();
 // `n` units from the first free run that has them; units given back, joined with their neighbours.
 [[nodiscard]] std::optional<u32> take_units(std::map<u32, u32>& free, u32 n);
 void give(std::map<u32, u32>& free, u32 first, u32 n);
+// Tests: keep the diagnostics or not (none: the build decides); the counts since the last report (not taken); every
+// diagnostics state back to the start, the once-per-process lines and the named makings too (never in the refdiff,
+// as the Rust's never are).
+void set_diagnostics(std::optional<bool> on) noexcept;
+[[nodiscard]] std::array<u64, counts::kCounts> frame_counts() noexcept;
+void reset_diagnostics();
 }  // namespace detail
 
 }  // namespace larp::gpu::pieces
