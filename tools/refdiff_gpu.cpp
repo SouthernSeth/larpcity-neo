@@ -1629,6 +1629,8 @@ int gpu_draw_roots_run(int argc, char** argv);
 int gpu_draw_bind_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_dispatch.cpp: draw.rs's State::dispatch and dispatch_mesh; -1 where the mode is not its.
 int gpu_draw_dispatch_run(int argc, char** argv);
+// tools/refdiff_gpu_cardzones.cpp: cardzones.rs; -1 where the mode is not its.
+int gpu_cardzones_run(int argc, char** argv);
 
 int gpu_run(int argc, char** argv) {
   if (const int mem = gpu_mem_run(argc, argv); mem >= 0) return mem;
@@ -1656,6 +1658,7 @@ int gpu_run(int argc, char** argv) {
   if (const int roots8 = gpu_draw_roots_run(argc, argv); roots8 >= 0) return roots8;
   if (const int bind8 = gpu_draw_bind_run(argc, argv); bind8 >= 0) return bind8;
   if (const int disp8 = gpu_draw_dispatch_run(argc, argv); disp8 >= 0) return disp8;
+  if (const int zones = gpu_cardzones_run(argc, argv); zones >= 0) return zones;
   if (argc >= 3 && std::strcmp(argv[1], "gpu-leaves") == 0) return gpu_leaves_cases(std::strtoull(argv[2], nullptr, 10));
   if (argc >= 3 && std::strcmp(argv[1], "gpu-barriers") == 0)
     return gpu_barriers_cases(std::strtoull(argv[2], nullptr, 10));
