@@ -27,9 +27,9 @@
 // heap, the alias pool, the gap between the heaps) takes no lock, and the
 // counts since the start.
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (`seen`,
-// `rings`, the miss count, the open-lock count, the check of title bytes and
-// `report`).
+// The Rust's `diagnostics` feature's `seen` and `rings` are gpu/bufobj_seen.h.
+// Not ported: the rest of what only that feature builds (the miss count, the
+// open-lock count, the check of title bytes and `report`).
 #pragma once
 
 #include <array>
