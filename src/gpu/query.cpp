@@ -1,6 +1,7 @@
 #include "larp/gpu/query.h"
 
 #include <algorithm>
+#include <array>
 
 #include "larp/core/log.h"
 
@@ -27,6 +28,13 @@ std::array<object::Fn, 24> make_functions() {
   return f;
 }
 const auto kFunctions = make_functions();
+
+#if defined(LARP_DIAGNOSTICS)
+std::atomic<bool> g_diagnostics{true};
+#else
+std::atomic<bool> g_diagnostics{false};
+#endif
+std::array<std::atomic<u64>, detail::kCounters> g_counters{};
 
 // Our query heap behind `self`, if it is one (its table says which).
 const Heap* heap_of(This self) {
@@ -60,21 +68,57 @@ std::optional<Desc> desc_of(This self) {
 
 std::shared_ptr<Answers> occlusion(This self, u32 index) {
   const Heap* h = heap_of(self);
-  if (h == nullptr || h->desc.kind != kHeapOcclusion || index >= h->desc.count) return nullptr;
+  if (h == nullptr || h->desc.kind != kHeapOcclusion) return nullptr;
+  if (index >= h->desc.count) {
+    detail::count(detail::kBeyond, 1);
+    return nullptr;
+  }
   return h->answers;
 }
 
 std::optional<Resolved> resolved(This self, u32 kind, u32 first, u32 n) {
+  detail::count(detail::kResolves + detail::type_place(kind), 1);
+  detail::count(detail::kResolvedN + detail::type_place(kind), n);
   if (kind != kOcclusion) return std::nullopt;
   const Heap* h = heap_of(self);
   if (h == nullptr || h->desc.kind != kHeapOcclusion) return std::nullopt;
   const u32 end = n > ~u32{0} - first ? ~u32{0} : first + n;  // saturating
   const u32 inside = std::min(end, h->desc.count);
+  detail::count(detail::kResolvedBeyond, end - std::max(inside, first));
   Resolved r{h->answers, {}};
   for (u32 i = first; i < inside; ++i) r.at.push_back(h->answers->answer(i));
   return r;
 }
 
-u64 landed(uptr at) noexcept { return reinterpret_cast<const std::atomic<u64>*>(at)->load(std::memory_order_relaxed); }
+u64 landed(uptr at) noexcept {
+  const u64 value = reinterpret_cast<const std::atomic<u64>*>(at)->load(std::memory_order_relaxed);
+  if (detail::diagnostics()) {
+    // The answer's pending word follows it.
+    if (reinterpret_cast<const std::atomic<u64>*>(at + 8)->load(std::memory_order_relaxed) != 0)
+      detail::count(detail::kLate, 1);
+    const usize band = value == 0 ? 0 : value <= 16 ? 1 : value <= 1023 ? 2 : 3;
+    detail::count(detail::kBands + band, 1);
+  }
+  return value;
+}
+
+namespace detail {
+
+void set_diagnostics(bool on) noexcept { g_diagnostics.store(on, std::memory_order_relaxed); }
+bool diagnostics() noexcept { return g_diagnostics.load(std::memory_order_relaxed); }
+
+void count(usize at, u64 n) noexcept {
+  if (diagnostics()) g_counters[at].fetch_add(n, std::memory_order_relaxed);
+}
+
+usize type_place(u32 kind) noexcept { return kind <= kPipelineStatistics ? kind : 4; }
+
+std::array<u64, kCounters> take_counters() noexcept {
+  std::array<u64, kCounters> c{};
+  for (usize i = 0; i < kCounters; ++i) c[i] = g_counters[i].exchange(0, std::memory_order_relaxed);
+  return c;
+}
+
+}  // namespace detail
 
 }  // namespace larp::gpu::query

@@ -160,6 +160,7 @@ larp_library(larp_gpu
   $<$<PLATFORM_ID:Windows>:src/gpu/queue_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/list_win.cpp>
   src/gpu/query.cpp
+  $<$<PLATFORM_ID:Windows>:src/gpu/query_record_win.cpp>
   src/gpu/formats.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_record_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_win.cpp>
@@ -705,6 +706,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/pager_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/poolheap_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/heapfeed_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/query_record_test.cpp)
   # apps/larp title hooks (no GPU layer behind them here: apps/larp/layer.h).
   target_sources(larp_unit PRIVATE tests/unit/app/hooks_test.cpp apps/larp/hooks.cpp apps/larp/pieces.cpp apps/larp/copyback.cpp)
   # `larp inspect` on made images.
@@ -1572,6 +1574,17 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # query.rs, the recording half: the title's occlusion queries in host segments, as a release build and with
+  # the diagnostics feature (tools/refdiff_gpu_query.cpp; refdiff-rs runs query.rs on fake host lists).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_query.cpp)
+  add_test(NAME refdiff_gpu_query COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-query -DARGS=200
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_query_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_query_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  add_test(NAME refdiff_gpu_query_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-query-diag -DARGS=200
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_query_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_query_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)
