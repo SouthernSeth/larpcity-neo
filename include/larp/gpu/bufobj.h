@@ -27,9 +27,14 @@
 // heap, the alias pool, the gap between the heaps) takes no lock, and the
 // counts since the start.
 //
-// The Rust's `diagnostics` feature's `seen` and `rings` are gpu/bufobj_seen.h.
-// Not ported: the rest of what only that feature builds (the miss count, the
-// open-lock count, the check of title bytes and `report`).
+// What the Rust's `diagnostics` feature builds: `seen` and `rings` are
+// gpu/bufobj_seen.h; the rest is here (each object's creation chain, the said
+// once lines of objects that leave the class, the miss count, the open-lock
+// count, the check of the objects' title bytes and `report`), built always
+// and kept when `diagnostics()`: in LARP_DIAGNOSTICS builds, or as the tests
+// set it. What it asks of writers.rs, host.rs, frame.rs, wcheap.rs and seen
+// goes through `DiagHooks`. Not ported: finals.rs's reader tag the check sets
+// (finals' diagnostics are not ported).
 #pragma once
 
 #include <array>
@@ -37,9 +42,14 @@
 #include <expected>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <source_location>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "larp/core/base.h"
@@ -48,6 +58,10 @@ namespace larp::gpu::bufobj {
 
 // The heap an object of the class lies in.
 enum class Heap : u8 { WcHeap = 0, Coherent = 1 };
+
+// The title's frames above a creation, nearest first (writers.rs's DEPTH).
+inline constexpr usize kDepth = 6;
+using Chain = std::array<u64, kDepth>;
 
 // Why a candidate (a creation that allocated its memory, or one on borrowed
 // memory in the two heaps) is not in the class.
@@ -100,6 +114,15 @@ class Object {
   const usize start;
   const usize len;
 
+  [[nodiscard]] u16 bind() const noexcept { return bind_; }
+  [[nodiscard]] u16 mem_flags() const noexcept { return mem_flags_; }
+  // Whether its copy was made (its first use).
+  [[nodiscard]] bool used() const noexcept { return used_.load(std::memory_order_relaxed); }
+  // Diagnostics: the title's frames above its creation (all 0 outside them).
+  [[nodiscard]] const Chain& chain() const noexcept { return chain_; }
+  // Diagnostics: why it left the class, in words (none: in it).
+  [[nodiscard]] std::optional<std::string_view> left_words() const noexcept;
+
   Object(usize start_, usize len_, u16 bind, u16 mem_flags, Heap in_heap, bool api, bool lent) noexcept
       : start(start_), len(len_), bind_(bind), mem_flags_(mem_flags), heap_(in_heap), by_api_(api), borrowed_(lent) {}
 
@@ -107,6 +130,7 @@ class Object {
   friend void lock_opened(const Object& object);
   friend bool lock_closing(const Object& object);
   friend void lock_event(const Object& object);
+  friend struct CheckAccess;
 
   u16 bind_;
   u16 mem_flags_;
@@ -119,6 +143,11 @@ class Object {
   bool by_api_;
   bool borrowed_;
   mutable std::atomic<bool> used_{false};
+  // Diagnostics: the creation chain, and the check's hash of its title bytes
+  // with the events it was taken at (none inside: not readable).
+  Chain chain_{};
+  mutable std::mutex check_lock_;
+  mutable std::optional<std::pair<u64, std::optional<u64>>> check_;
 };
 
 using ObjectRef = std::shared_ptr<Object>;
@@ -204,6 +233,71 @@ void no_upload();
 // An upload arena was made, or an upload over an arena's piece got a buffer
 // of its own (counted).
 void upload_memory(bool arena, u64 bytes);
+
+// ---- Diagnostics ----
+
+// What bufobj's diagnostics ask of modules not here; null: not there.
+struct DiagHooks {
+  // writers::title_chain (null: no frames).
+  Chain (*title_chain)() = nullptr;
+  // host::read_title: `into.size()` bytes of title memory at `from` (false:
+  // a page of them cannot be read; null: none can).
+  bool (*read_title)(usize from, std::span<u8> into) = nullptr;
+  // frame::current (null: it).
+  u64 (*frame)() = nullptr;
+  // wcheap::check::sweep: the ring members the GPU owns, by the same rule.
+  void (*wcheap_check_sweep)() = nullptr;
+  // seen::missed, seen::report and rings::report (gpu/bufobj_seen.h's
+  // `seen::fill` sets them).
+  void (*seen_missed)(usize address, usize end) = nullptr;
+  void (*seen_report)() = nullptr;
+  void (*rings_report)() = nullptr;
+};
+void set_diag_hooks(const DiagHooks& hooks) noexcept;
+[[nodiscard]] DiagHooks diag_hooks() noexcept;
+
+// Whether the diagnostics are kept: LARP_DIAGNOSTICS builds (or
+// `detail::set_diagnostics`).
+[[nodiscard]] bool diagnostics() noexcept;
+
+// What an address the miss count found is.
+enum class Miss : u8 {
+  Crossing = 0,  // begun inside a registered buffer and ending beyond it
+  Unknown = 1,   // nothing known
+};
+// Whether an ask at `address` is one the miss count takes: in one of the two
+// heaps.
+[[nodiscard]] bool counts_miss(usize address) noexcept;
+// An ask for `[address, address + len)` made at `who` found no registered
+// object; `what` the address is. Counted; the first of each asker and kind
+// said with its address.
+void missed(usize address, usize len, Miss what, std::source_location who = std::source_location::current());
+// A list used `object` while a write lock on it was open (once per list and
+// object).
+void used_open(const Object& object);
+// A list that used `objects` under open locks is being submitted: those whose
+// lock is open still are counted (must be 0), the first per object said.
+void submitting(std::span<const ObjectRef> objects);
+
+// Whether each object's title bytes change only at its events: each is hashed
+// at its creation, its uploads and the closes before its first use, and up to
+// 16 MiB a frame hashed again where no write lock is open; a difference is a
+// write with no event.
+namespace check {
+// The first 8 bytes of `bytes`' BLAKE3 hash, little-endian.
+[[nodiscard]] u64 hash(std::span<const u8> bytes) noexcept;
+// `object`'s title bytes are as its last event left them: hashed now.
+void now(const Object& object);
+// `bytes`, read from `object`'s title memory just now, went up.
+void sent(const Object& object, std::span<const u8> bytes);
+// Once a frame (called at each submission): objects with no write lock open
+// hashed again from where the last sweep stopped, and held against the hash
+// of their last event.
+void sweep();
+}  // namespace check
+
+// The frame lines (at Debug; wcheap's report calls it).
+void report(f64 frames);
 
 namespace detail {
 
@@ -323,6 +417,12 @@ struct ObjectIndex {
 
 // Everything back to the start (tests).
 void reset();
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), and where their lines go (null: the log).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+// writers.rs's chain_text: the frames, nearest first, "0x.. < 0x..".
+[[nodiscard]] std::string chain_text(const Chain& chain);
 
 }  // namespace detail
 

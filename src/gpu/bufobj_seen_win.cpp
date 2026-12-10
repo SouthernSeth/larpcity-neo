@@ -333,6 +333,12 @@ void report() {
                   kRows, outside.empty() ? std::string("none") : outside));
 }
 
+void fill(DiagHooks& hooks) noexcept {
+  hooks.seen_missed = &missed;
+  hooks.seen_report = &report;
+  hooks.rings_report = &rings::report;
+}
+
 namespace detail {
 
 void set_line_sink(void (*sink)(std::string_view line)) noexcept { g_sink.store(sink, std::memory_order_relaxed); }

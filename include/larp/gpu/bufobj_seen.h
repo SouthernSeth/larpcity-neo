@@ -131,6 +131,9 @@ void gone(usize start, bool borrowed);
 void missed(usize address, usize end);
 // The three report lines (at Debug).
 void report();
+// bufobj's DiagHooks entries for seen and rings: `missed`, `report` and
+// rings::report.
+void fill(DiagHooks& hooks) noexcept;
 
 namespace detail {
 // Tests and refdiff: where the lines go (null: the log).

@@ -28,11 +28,13 @@
 // `log`; what went through title memory where the GPU owns it (`refused`);
 // and the reads of title memory inside taken buffers (`stale_read`).
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (`log_pool`,
-// `wc_heap_parts`, `base_of`, `describe`, the note to `finals`).
+// Of what only the Rust's `diagnostics` feature builds, `wc_heap_parts`,
+// `base_of` and `describe` are here (built always; bufobj's diagnostics and
+// askwhy read them). Not ported: `log_pool` and the note to `finals`.
 // `shadow::owned_copies` goes through `RegionsHooks`.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <map>
@@ -115,6 +117,15 @@ void reserved(usize base, usize len, u32 kind, u64 flags, u32 protect, bool titl
 // Whether all of `[at, at + len)` lies in one of the title's heaps committed
 // at their reservation.
 [[nodiscard]] bool in_committed_heap(usize at, usize len) noexcept;
+// The parts of `[from, to)` in the write-combined heap, in order (diagnostics).
+[[nodiscard]] std::vector<std::pair<usize, usize>> wc_heap_parts(usize from, usize to);
+// The base of the smallest reservation that holds `address`, 0 if none does
+// (diagnostics).
+[[nodiscard]] usize base_of(usize address);
+// The reservation at `base` (as `base_of` gives it) in words: its range and
+// what it is, by the class the layer knows it as, else by its labels
+// (diagnostics).
+[[nodiscard]] std::string describe(usize base);
 
 // Whether all of `[at, at + len)` is memory the GPU owns.
 [[nodiscard]] bool owned(usize at, usize len) noexcept;
@@ -295,6 +306,8 @@ struct RangeSet {
   [[nodiscard]] bool contains(usize at, usize len) const;
   // Whether any byte of `[at, at + len)` lies inside a range.
   [[nodiscard]] bool meets(usize at, usize len) const;
+  // The parts of `[from, to)` inside the ranges, in order.
+  [[nodiscard]] std::vector<std::pair<usize, usize>> parts(usize from, usize to) const;
 };
 
 inline constexpr usize kHeapInline = 8;
@@ -415,6 +428,26 @@ bool RangeSet<Inline>::meets(usize at, usize len) const {
   for (const auto& [b, e] : overflow)
     if (b < end && at < e) return true;
   return false;
+}
+
+template <usize Inline>
+std::vector<std::pair<usize, usize>> RangeSet<Inline>::parts(usize from, usize to) const {
+  const usize n = count.load(std::memory_order_acquire);
+  std::vector<std::pair<usize, usize>> out;
+  if (n == 0 || from >= to) return out;
+  const usize in_slots = n < Inline ? n : Inline;
+  for (usize i = 0; i < in_slots; ++i) {
+    const usize b = slots[i].first.load(std::memory_order_relaxed);
+    const usize e = slots[i].second.load(std::memory_order_relaxed);
+    if (b < to && from < e) out.emplace_back(from > b ? from : b, to < e ? to : e);
+  }
+  if (n > Inline) {
+    const std::shared_lock guard(lock);
+    for (const auto& [b, e] : overflow)
+      if (b < to && from < e) out.emplace_back(from > b ? from : b, to < e ? to : e);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
 }
 
 template <usize Inline>

@@ -707,6 +707,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/poolheap_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/heapfeed_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/bufobj_seen_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/bufobj_diag_test.cpp)
   # apps/larp title hooks (no GPU layer behind them here: apps/larp/layer.h).
   target_sources(larp_unit PRIVATE tests/unit/app/hooks_test.cpp apps/larp/hooks.cpp apps/larp/pieces.cpp apps/larp/copyback.cpp)
   # `larp inspect` on made images.
@@ -1585,6 +1586,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_seen_report COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-seen-report -DARGS=1
     -DOUT=${PROJECT_BINARY_DIR}/gpu_seen_report_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_seen_report_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # bufobj.rs's diagnostics: the said-once lines, the miss count, the open-lock count, the check of the objects'
+  # title bytes and the report (tools/refdiff_gpu_bufobj_diag.cpp; refdiff-rs runs bufobj.rs as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_bufobj_diag.cpp)
+  add_test(NAME refdiff_gpu_bufobj_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-bufobj-diag -DARGS=150
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_bufobj_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_bufobj_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)

@@ -168,3 +168,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
   they fall in, the watched rings' write locks and members' uses, and their reports. writers.rs's chains and
   `module_of` and wcheap.rs's `creation_under_way` go through `SeenHooks` (for #163's writers and #130's
   wcheap to fill); `refdiff_gpu_seen` and `refdiff_gpu_seen_report` compare them with the two files as they are.
+- `bufobj`'s other diagnostics (`gpu/bufobj.h`): each object's creation chain, the said-once lines of objects
+  that leave the class, the miss count by asker (`missed`, `counts_miss`), the open-lock count (`used_open`,
+  `submitting`), the check of the objects' title bytes (`check::now`, `sent`, `sweep`, BLAKE3 as the Rust)
+  and `report`, with regions.rs's diagnostics `wc_heap_parts`, `base_of` and `describe`. Built always and
+  kept when `diagnostics()` (`LARP_DIAGNOSTICS`); writers.rs's chain, `host::read_title`, `frame::current`,
+  wcheap's check and seen's and rings' parts go through `DiagHooks` (`seen::fill` sets the last). Not
+  ported: finals.rs's reader tag. `refdiff_gpu_bufobj_diag` compares them with bufobj.rs as it is.

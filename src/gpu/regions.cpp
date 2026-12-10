@@ -664,6 +664,29 @@ bool is_wc_heap(u32 kind, u64 flags, u32 protect) noexcept { return kWcHeap.is(k
 bool in_coherent(usize at, usize len) noexcept { return g_coherent.contains(at, len); }
 bool in_committed_heap(usize at, usize len) noexcept { return g_committed.contains(at, len); }
 
+std::vector<std::pair<usize, usize>> wc_heap_parts(usize from, usize to) { return g_wc_heaps.parts(from, to); }
+
+usize base_of(usize address) {
+  const std::shared_lock guard(g_regions_lock);
+  const Region* best = nullptr;
+  for (const Region& r : g_regions)
+    if (r.base <= address && address - r.base < r.len && (best == nullptr || r.len < best->len)) best = &r;
+  return best != nullptr ? best->base : 0;
+}
+
+std::string describe(usize base) {
+  const std::shared_lock guard(g_regions_lock);
+  const Region* r = nullptr;
+  for (const Region& c : g_regions)
+    if (c.base == base && (r == nullptr || c.len < r->len)) r = &c;
+  if (r == nullptr) return "memory in no reservation";
+  const std::string what = in_wc_heap(r->base, r->len) ? std::string("the write-combined heap")
+                           : owned(r->base, r->len)    ? std::string("the alias pool")
+                                                       : std::format("flags {:#x}, protection {:#x}: {}", r->flags,
+                                                                     r->protect, detail::words(r->flags, r->protect));
+  return std::format("reservation {:#x}+{:#x} ({})", r->base, r->len, what);
+}
+
 bool owned(usize at, usize len) noexcept { return g_owned.owned(at, len); }
 bool touches_owned(usize at, usize len) noexcept { return g_owned.touches_owned(at, len); }
 bool touches_taken(usize at, usize len) noexcept { return g_owned.touches_taken(at, len); }
