@@ -113,6 +113,7 @@ std::optional<Ready> make_ready() {
   r.empty_gpu = empty_gpu;
   r.counts = std::move(counts);
   r.counts_gpu = counts_gpu;
+  r.counts_data = reinterpret_cast<u32*>(shared->second);
   r.copies = std::move(*copies);
   return r;
 }

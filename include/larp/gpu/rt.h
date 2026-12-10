@@ -8,7 +8,8 @@
 // host takes them (header, describe, host_inputs) and the prebuild in place of the DLL's. What it needs of others
 // (title memory reads, Ready until rt-4 makes it, the host device's prebuild, the warn line) is an `RtCalls` entry;
 // real_rt_calls() (rt_win.cpp) are the real ones. count(hash) and the per-program counts (P) come with their
-// callers in rt-5. Not ported: the diagnostics (counter names, the report, Refusal::name, the structure checks).
+// callers in rt-5. The diagnostics (the counters kXWith, kXWithout and kCNamedEnded, the report, Refusal's names,
+// the structure checks) are gpu/rt_diag.h's.
 #pragma once
 
 #include <array>
@@ -26,7 +27,9 @@ namespace larp::gpu::rt {
 // ---- counts ----
 
 // Positions' counts (POS): copies written (and of them in their own range again), their triangles, copies refused
-// (no room), copies of a copy, instance arrays written, arrays refused, (diagnostics: 7, 8), arrays moved.
+// (no room), copies of a copy, instance arrays written, arrays refused, (diagnostics, counted on the CPU from the
+// instance descriptions a call read: rt_diag.h's count_instances) instances whose bottom level has a copy and
+// instances whose bottom level has a host structure without one, arrays moved.
 inline constexpr usize kXWritten = 0;
 inline constexpr usize kXInPlace = 1;
 inline constexpr usize kXTriangles = 2;
@@ -34,6 +37,8 @@ inline constexpr usize kXRefused = 3;
 inline constexpr usize kXCopied = 4;
 inline constexpr usize kXArrays = 5;
 inline constexpr usize kXArraysRefused = 6;
+inline constexpr usize kXWith = 7;
+inline constexpr usize kXWithout = 8;
 inline constexpr usize kXArraysMoved = 9;
 inline constexpr usize kPosCount = 10;
 
@@ -76,7 +81,9 @@ inline constexpr usize kCPrebuildStream = 34;
 inline constexpr usize kCEndedWithMemory = 35;
 inline constexpr usize kCEndedUnleased = 36;
 inline constexpr usize kCRehydrateOver = 37;
-// 38: diagnostics only (C_NAMED_ENDED).
+// Diagnostics: instances of top-level builds naming a structure ended with its memory (rt_diag.h's
+// count_instances).
+inline constexpr usize kCNamedEnded = 38;
 inline constexpr usize kCSlabsMade = 39;
 inline constexpr usize kCSlabsReleased = 40;
 inline constexpr usize kCBlocksMade = 41;
@@ -129,6 +136,9 @@ inline constexpr usize kCCount = kCPrebuildZero + kRefusals.size();
 [[nodiscard]] std::atomic<u64>& c(usize i) noexcept;
 [[nodiscard]] std::atomic<u64>& pos(usize i) noexcept;
 [[nodiscard]] std::atomic<u64>& tier() noexcept;
+// SCRATCH_MOST: bytes of the layer's own scratch (a rehydrate call's builds) of one call, the most (rt-7's record
+// feeds it; the diagnostics' report reads it).
+[[nodiscard]] std::atomic<u64>& scratch_most() noexcept;
 
 // ---- D3D12's structures as the host passes them (rt_win.cpp checks them against d3d12.h) ----
 

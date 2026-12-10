@@ -3,8 +3,9 @@
 // title_scratch: the host copies they read are noted, COPIES), sized by the host device (size_job), placed in the
 // title's structure memory (rt-3's placed) and recorded on the title's list (record: the copies brought up to date,
 // then rt-7's record_jobs); a copy is recorded here (copied). place_transforms and next_indexed are rt-7's helpers.
-// Not ported: the diagnostics (the jobs' instance descriptions and sources, leaf_flags, the TOPS/MADE records, the
-// transforms' check).
+// The diagnostics (the jobs' instance descriptions and sources, leaf_flags, the TOPS/MADE records of a copy, the
+// transforms' check) are kept when rt_diag.h's diagnostics(); the records of a build and the instances' counts are
+// rt-7's (rt_diag.h's built and count_instances, for it to call).
 //
 // What it asks outside rt.rs (Ready, the device's prebuild, placed and allocate, the host copies, the list's
 // recording and its commands, scratch, the draw state, pieces' readable copy, bvh's packed_indices, record_jobs, the
@@ -78,6 +79,21 @@ struct Transform {
   std::array<u32, 12> bytes{};
 };
 
+// Diagnostics: where a geometry's triangles are in title memory, as its build named them (what the report needs to
+// read one triangle again): the vertices, the indices, the transform (0: none), the stride (the low 15 bits), the
+// title's vertex and index formats (0 none, 57 R16, 42 R32, 53 packed), the corner swap, the counts.
+struct Source {
+  u64 vertices_at = 0;
+  u64 indices_at = 0;
+  u64 transform_at = 0;
+  u64 stride = 0;
+  u32 vertex_format = 0;
+  u32 index_format = 0;
+  bool swap = false;
+  u32 vertices = 0;
+  u32 indices = 0;
+};
+
 // One structure of a call, as the host builds it.
 struct Job {
   u64 dest = 0;
@@ -101,6 +117,9 @@ struct Job {
   std::optional<std::pair<u64, u64>> scratch;
   // Where the title asks for the structure's compacted size.
   std::vector<u64> posts;
+  // Diagnostics: a top level's instance descriptions as read at the call; a bottom level's geometries' sources.
+  std::vector<std::array<u32, 16>> described;
+  std::vector<Source> sources;
 };
 
 // In place of the DLL's BuildRaytracingAccelerationStructureBatched2X(list, count, descs).
@@ -126,6 +145,8 @@ struct Geometry {
   std::optional<std::tuple<std::pair<u64, u64>, u32, bool>> decode;
   std::optional<std::pair<std::pair<u64, u64>, u32>> positions;
   std::optional<std::pair<u64, std::array<u32, 12>>> transform;
+  // Diagnostics: the title's side of it.
+  Source seen;
 };
 [[nodiscard]] std::expected<Geometry, Refusal> geometry(u64 g, std::vector<std::tuple<Copy, u64, u64>>& copies);
 // The jobs' transforms into `l`'s upload memory (none: the jobs with transforms are taken out, their records end).
@@ -178,6 +199,9 @@ struct JobCalls {
   void (*keep)(const list::HostList* list, const HostRef& resource) = nullptr;
   void (*hold_ranges)(const list::HostList* list, std::array<std::shared_ptr<Range>, 2> ranges) = nullptr;
   std::optional<std::pair<u64, u8*>> (*scratch)(const list::HostList* list, u64 len) = nullptr;
+  // HostList::defer_host(work): run when the list's submission is made (diagnostics: the transforms' check; null:
+  // not run).
+  void (*defer_host)(const list::HostList* list, std::move_only_function<void()> work) = nullptr;
   // The draw state's host_compute_lost.
   void (*host_compute_lost)(list::RecordState* state) = nullptr;
   // pieces::readable(at, len, Reader::Header) (null: `at`); bvh::packed_indices(ib) (null: 0).

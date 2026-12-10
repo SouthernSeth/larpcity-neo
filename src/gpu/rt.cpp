@@ -18,6 +18,7 @@ RtCalls g_calls;
 std::array<std::atomic<u64>, kCCount> g_c{};
 std::array<std::atomic<u64>, kPosCount> g_pos{};
 std::atomic<u64> g_tier{0};
+std::atomic<u64> g_scratch_most{0};
 
 }  // namespace
 
@@ -27,6 +28,7 @@ void set_rt_calls(const RtCalls& calls) noexcept { g_calls = calls; }
 std::atomic<u64>& c(usize i) noexcept { return g_c[i]; }
 std::atomic<u64>& pos(usize i) noexcept { return g_pos[i]; }
 std::atomic<u64>& tier() noexcept { return g_tier; }
+std::atomic<u64>& scratch_most() noexcept { return g_scratch_most; }
 
 usize index(Refusal r) noexcept {
   for (usize k = 0; k < kRefusals.size(); ++k) {

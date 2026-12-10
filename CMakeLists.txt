@@ -320,6 +320,8 @@ target_sources(larp_gpu PRIVATE src/gpu/rt_map.cpp $<$<PLATFORM_ID:Windows>:src/
 target_sources(larp_gpu PRIVATE src/gpu/rt_show.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_show_win.cpp>)
 # rt-6: the builder's build, rehydrate and copy calls answered by host structures (the jobs).
 target_sources(larp_gpu PRIVATE src/gpu/rt_jobs.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_jobs_win.cpp>)
+# rt.rs's diagnostics: the report, the structure checks and the records they read (kept when diagnostics()).
+target_sources(larp_gpu PRIVATE src/gpu/rt_diag.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_diag_win.cpp>)
 
 # larp-gpu's memory-management cluster (design/PROGRESS.md rows 17zc on): hostmem.rs, cardmem.rs and texheap.rs.
 target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/hostmem_win.cpp>
@@ -676,6 +678,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/rt_map_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/rt_show_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/rt_jobs_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/rt_diag_test.cpp)
   # larp-gpu's memory-management cluster.
   target_sources(larp_unit PRIVATE tests/unit/gpu/cardmem_test.cpp)
   # larp-gpu: draw.rs.
@@ -1343,6 +1346,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_rt_jobs COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-jobs -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_jobs_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_jobs_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # rt.rs's diagnostics: the report, the structure checks and the records they read (tools/refdiff_gpu_rt_diag.cpp;
+  # refdiff-rs runs rt.rs's named items as they are, on stand-ins for the release code around them).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_rt_diag.cpp)
+  add_test(NAME refdiff_gpu_rt_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-diag -DARGS=100
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # capture.rs (tools/refdiff_gpu_capture.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_capture.cpp)

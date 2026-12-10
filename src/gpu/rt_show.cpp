@@ -8,6 +8,7 @@
 
 #include "larp/gpu/descriptor_host.h"
 #include "larp/gpu/draw.h"
+#include "larp/gpu/rt_diag.h"
 
 namespace larp::gpu::rt {
 
@@ -82,14 +83,22 @@ std::optional<u64> hex(std::string_view hash) noexcept {
 
 void count(std::string_view hash, usize what) {
   const std::optional<u64> v = hex(hash);
-  if (!v || g_calls.program == nullptr) return;
-  const std::optional<usize> k = g_calls.program(*v);
-  if (k && *k < kProgramsMost) g_p[*k][what].fetch_add(1, std::memory_order_relaxed);
+  const std::optional<usize> k = v && g_calls.program != nullptr ? g_calls.program(*v) : std::nullopt;
+  if (k) {
+    if (*k < kProgramsMost) g_p[*k][what].fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  // Diagnostics: a structure slot outside the table is one a replacement declares.
+  diag::declared(hash, what);
 }
 
 std::optional<std::pair<u64, u64>> structure(const list::HostList* list, std::optional<u64> title,
                                              std::string_view hash, u32 view) {
-  (void)view;
+  if (title && diag::diagnostics() && g_calls.program != nullptr) {
+    if (const std::optional<u64> v = hex(hash)) {
+      if (const std::optional<usize> k = g_calls.program(*v)) diag::bound(*k, view, *title);
+    }
+  }
   const Ready* ready = is_made();
   if (ready == nullptr) {
     count(hash, kPDropped);
@@ -323,6 +332,8 @@ void walks_unbuilt(std::string_view hash) {
   static std::mutex lock;
   static std::vector<std::string> said;
   if (first_said(lock, said, hash) && g_calls.said_unbuilt != nullptr) g_calls.said_unbuilt(hash);
+  // Diagnostics: the dispatches by program, for the report.
+  diag::unbuilt(hash);
 }
 
 void install_show() noexcept {

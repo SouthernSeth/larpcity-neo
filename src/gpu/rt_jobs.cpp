@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "larp/gpu/bvh.h"
+#include "larp/gpu/rt_diag.h"
 
 namespace larp::gpu::rt {
 
@@ -160,33 +161,34 @@ std::vector<u64> post_asks(u64 d) {
 }
 
 void rehydrated(usize list, u32 count, const u8* descs, const u64* cpu) {
-  (void)cpu;  // the dehydrated leaves: read by diagnostics builds only
   const Ready* ready = ready_now();
   if (ready == nullptr) return;
   add(kCCallRehydrates);
   const u64 base = reinterpret_cast<u64>(descs);
-  // (the description's address, its destination)
-  std::vector<std::pair<u64, u64>> dests;
+  // (the description's index, its address, its destination)
+  std::vector<std::tuple<u64, u64, u64>> dests;
   const u64 n = std::min<u32>(count, 4096);
   for (u64 i = 0; i < n; ++i) {
     const u64 d = base + i * 48;
     const std::optional<u64> dest = read<u64>(d);
-    if (dest && *dest != 0) dests.emplace_back(d, *dest);
+    if (dest && *dest != 0) dests.emplace_back(i, d, *dest);
   }
   // A rehydrate where a structure stands: the title rehydrates a blob again while its resource is loaded.
   const u64 over = with_map_read([&](const std::optional<Map>& m) -> u64 {
     if (!m) return 0;
     u64 k = 0;
-    for (const auto& e : dests) k += m->contains(e.second) ? 1 : 0;
+    for (const auto& e : dests) k += m->contains(std::get<2>(e)) ? 1 : 0;
     return k;
   });
   add(kCRehydrateOver, over);
   std::vector<Job> jobs;
-  for (const auto& [d, dest] : dests) {
+  for (const auto& [i, d, dest] : dests) {
     std::optional<Job> j = job(dest, d + 8);
     if (!j) continue;
     j->flags &= ~u32{0x20};
     size_job(*ready, *j);
+    // Diagnostics: the opaque bits of the dehydrated leaves against the geometries' flags.
+    diag::leaf_flags(*j, d, reinterpret_cast<u64>(cpu), i);
     jobs.push_back(std::move(*j));
   }
   record(list, std::move(jobs), true);
@@ -339,6 +341,7 @@ void copied(usize list, u64 dest, u64 source, u32 mode) {
       s.updated = updated;
       put(m, dest, std::move(s));
       add(kCCopies);
+      diag::copied(top, dest, source);
     });
   });
   if (!done) add(kCNoList);
@@ -367,6 +370,7 @@ std::optional<Job> job(u64 dest, u64 inputs) {
     const u64 gpu = copy->gpu(at);
     if (gpu % 4 != 0) return refuse(Refusal::Alignment);
     j.instances = std::pair<u64, u32>(gpu, static_cast<u32>(gpu & 15));
+    if (diag::diagnostics()) j.described = diag::described(at, h->count);
     t_copies.emplace_back(std::move(*copy), at, len);
     return j;
   }
@@ -383,6 +387,7 @@ std::optional<Job> job(u64 dest, u64 inputs) {
     if (g->positions) j.positions.push_back(Positions{index, g->positions->first, g->desc.vertex_count, g->positions->second});
     if (g->transform) j.transforms.push_back(Transform{index, g->transform->first, g->transform->second});
     j.geometries.push_back(g->desc);
+    if (diag::diagnostics()) j.sources.push_back(g->seen);
   }
   for (auto& e : copies) t_copies.push_back(std::move(e));
   return j;
@@ -481,6 +486,7 @@ std::expected<Geometry, Refusal> geometry(u64 g, std::vector<std::tuple<Copy, u6
   out.desc.transform3x4 = 0;
   out.desc.index_buffer = index_gpu;
   out.desc.vertex_start = vertex_gpu;
+  out.seen = Source{d.vb, d.ib, d.transform, d.stride, d.vertex_format, d.index_format, d.swap, d.vertices, d.indices};
   return out;
 }
 
@@ -511,6 +517,14 @@ void place_transforms(const list::HostList* l, std::vector<Job>& jobs) {
     }
   }
   add(kCTransforms, n);
+  // Diagnostics: the title's bytes read again when the list is submitted, and compared.
+  if (diag::diagnostics() && g_calls.defer_host != nullptr) {
+    std::vector<std::pair<u64, std::array<u32, 12>>> kept;
+    for (const Job& j : jobs) {
+      for (const Transform& t : j.transforms) kept.emplace_back(t.at, t.bytes);
+    }
+    g_calls.defer_host(l, [kept = std::move(kept)] { diag::transforms_checked(kept); });
+  }
 }
 
 void record(usize list, std::vector<Job> jobs, bool rehydrate) {

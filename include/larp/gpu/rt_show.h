@@ -1,8 +1,9 @@
 // rt.rs's binding side (port of larp-gpu rt.rs at 06c7b857, rt-5b of gpu-mods-a): the host top level a structure
 // view names for a translated query (structure), the view-heap slots that show a top level (show, shown_built,
 // Remake, heap_structures), the pool's and the counters' addresses (pool, counters), the programs bound with their
-// walks (walks_bound, walks_unbuilt) and the per-program counts (count, P). Not ported: the diagnostics (DECLARED,
-// BOUND_TOPS, UNBUILT, heap_counts; shows::wrote, a no-op without them).
+// walks (walks_bound, walks_unbuilt) and the per-program counts (count, P). The diagnostics (DECLARED, BOUND_TOPS,
+// UNBUILT, heap_counts) are rt_diag.h's, fed from count, structure and walks_unbuilt. Not here: shows::wrote (a no-op
+// without shows.rs's diagnostics, not rt.rs's).
 //
 // What it asks outside rt.rs (the host list's keep and deferred host work, the site table's program lookup, the
 // view's making, shows::wrote, descriptor's structure_view_at and remake, host::retire of what a slot let go, the

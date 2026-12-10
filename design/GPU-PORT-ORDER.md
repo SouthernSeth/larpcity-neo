@@ -163,3 +163,12 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `rt`'s diagnostics (`gpu/rt_diag.h`, `src/gpu/rt_diag.cpp`): the report's lines, Refusal's names, the
+  counters only diagnostics count (`kXWith`, `kXWithout`, `kCNamedEnded`), and the structure checks (the
+  committed hits' samples, each instance found among the kept top-level builds and its triangle read again
+  from title memory and intersected on the CPU), with the records they read (MADE, TOPS, ENDED, BOUND_TOPS,
+  DECLARED, UNBUILT), the leaves' opaque bits and the transforms' check. Built always and kept when
+  `diagnostics()` (`LARP_DIAGNOSTICS`); fed from `rt_map`, `rt_show` and `rt_jobs`, and `built` and
+  `count_instances` wait for rt-7's record. Title memory, `regions`, `bvh`, `sparse`'s counts and the site
+  table go through `DiagCalls` (`bvh::alloc_failures`, bvh's diagnostics, not ported). Not ported:
+  `shows::wrote` (shows.rs's). `refdiff_gpu_rt_diag` compares them with rt.rs's named items as they are.

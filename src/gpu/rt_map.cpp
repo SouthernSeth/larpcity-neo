@@ -5,6 +5,7 @@
 
 #include "larp/gpu/list.h"
 #include "larp/gpu/pager.h"
+#include "larp/gpu/rt_diag.h"
 
 namespace larp::gpu::rt {
 
@@ -106,6 +107,7 @@ std::optional<Bottom> bottom(const Structure& s) {
 
 void put(Map& m, u64 at, Structure s) {
   const std::optional<Bottom> now = bottom(s);
+  diag::put(at);
   std::optional<Structure> old;
   if (const auto it = m.find(at); it != m.end()) {
     old = std::move(it->second);
@@ -236,6 +238,7 @@ void ended(u64 at, std::optional<Structure> was) {
       }
     }
   }
+  diag::ended(at);
   was.reset();
 }
 
@@ -263,6 +266,7 @@ void released(usize at, usize len) {
   for (auto& [name, s] : gone_in(from, to)) {
     bump(kCEndedWithMemory);
     if (!s.lease) bump(kCEndedUnleased);
+    diag::ended_with_memory(name);
     ended(name, std::move(s));
   }
 }

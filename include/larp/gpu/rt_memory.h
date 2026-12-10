@@ -1,7 +1,8 @@
 // rt.rs's memory (port of larp-gpu rt.rs at 06c7b857, rt-3 of gpu-mods-a): the positions' pool and its ranges
 // (pool_bytes, Runs, Pool, Range, allocate, triangles_of, copy_len), the prebuilt structures' slabs and their leases
 // (Slab, Slabs, Lease), and the blocks of the title's structure memory (Block, Blocks, structure_buffer, block,
-// freed, range_at, placed, window_opened). Diagnostics only and not ported: slab_counts, block_counts.
+// freed, range_at, placed, window_opened). The diagnostics' slab_counts and block_counts are the report's
+// (rt_diag.cpp, through with_slabs and with_blocks).
 //
 // Host buffers are opaque here: a buffer is a `HostRef` (ID3D12Resource, released with its last holder), a reserved
 // buffer a `Reserved` (a sparse::Sparse) and a span of one a `Held` (a sparse::Span); every ask outside these lines

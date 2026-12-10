@@ -95,6 +95,7 @@ JobCalls real_job_calls() noexcept {
     l->hold(std::make_shared<std::array<std::shared_ptr<Range>, 2>>(std::move(ranges)));
   };
   c.scratch = [](const list::HostList* l, u64 len) { return l->scratch(len); };
+  c.defer_host = [](const list::HostList* l, std::move_only_function<void()> work) { l->defer_host(std::move(work)); };
   c.host_compute_lost = [](list::RecordState* state) { reinterpret_cast<draw::State*>(state)->host_compute_lost(); };
   c.pieces_readable = [](u64 at, u64 len) { return pieces::readable(at, len, pieces::Reader::Header); };
   c.packed_indices = [](u64 ib) { return bvh::packed_indices(ib); };

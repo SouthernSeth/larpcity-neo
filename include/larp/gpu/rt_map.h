@@ -3,7 +3,8 @@
 // size_copied), the bottom levels alive as a top level's instance pass reads them (BOTTOMS, bottom, put, gone,
 // live_parts, Live, live) and what a top level holds of them (Holds; keep_holds, keep_span), and the ends of records
 // (end_at, ended, released). The heap slots' records (Shown, Slots, HEAP_SLOTS) are here because ended() lets a
-// slot's record go; rt-5b shows and remakes them. Not ported: the diagnostics' maps (ENDED, MADE, TOPS).
+// slot's record go; rt-5b shows and remakes them. The diagnostics' maps (ENDED, MADE, TOPS) are rt_diag.h's, fed
+// from put, ended and released.
 //
 // What it asks of the host list (first, hold, the deferred write of a mapped qword), Ready, a span's chunks and
 // host::retire are `MapCalls` entries; real_map_calls() (rt_map_win.cpp) are the real ones. install_map() (called

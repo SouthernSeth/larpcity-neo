@@ -2,7 +2,7 @@
 // at the first ask (ready, made, make_ready), the positions' pool and its passes (Copies, make_copies, which sets
 // rt-3's pool), the empty top level (make_empty), the layer's buffers (buffer), UAV barriers and our compute passes
 // (Pass, RootShape, pass) with their five HLSL sources verbatim (rt_ready_hlsl.cpp: DECODE, POSITIONS, INSTANCES,
-// TRIANGLES, COPY). Not ported: Ready's counts mapping (diagnostics only).
+// TRIANGLES, COPY), with the counts buffer's mapping (counts_data, which only the diagnostics' report reads).
 //
 // Host objects are opaque HostRefs (each holds one reference: a device, a resource, a root signature, a pipeline,
 // a compiled blob, a list). Every D3D12, compiler and host ask is a `ReadyCalls` entry; making, naming and the
@@ -125,6 +125,8 @@ struct Ready {
   u64 empty_gpu = 0;
   HostRef counts;
   u64 counts_gpu = 0;
+  // The counts buffer's mapping (kCountsDwords dwords, written by shaders): the diagnostics' report reads it.
+  u32* counts_data = nullptr;
   Copies copies;
 };
 

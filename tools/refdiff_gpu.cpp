@@ -1717,6 +1717,8 @@ int gpu_rt_show_run(int argc, char** argv);
 int gpu_rt_jobs_run(int argc, char** argv);
 // tools/refdiff_gpu_indirect.cpp: indirect.rs's clamp; -1 where the mode is not its.
 int gpu_indirect_run(int argc, char** argv);
+// tools/refdiff_gpu_rt_diag.cpp: rt.rs's diagnostics; -1 where the mode is not its.
+int gpu_rt_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_draw.cpp: draw.rs; -1 where the mode is not its.
 int gpu_draw_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_copies.cpp: draw.rs's host copies; -1 where the mode is not its.
@@ -1874,6 +1876,7 @@ int gpu_run(int argc, char** argv) {
   if (const int rt_a12 = gpu_rt_show_run(argc, argv); rt_a12 >= 0) return rt_a12;
   if (const int rt_a13 = gpu_rt_jobs_run(argc, argv); rt_a13 >= 0) return rt_a13;
   if (const int indirect_a1 = gpu_indirect_run(argc, argv); indirect_a1 >= 0) return indirect_a1;
+  if (const int rt_diag = gpu_rt_diag_run(argc, argv); rt_diag >= 0) return rt_diag;
   if (argc >= 3 && std::strcmp(argv[1], "gpu-leaves") == 0) return gpu_leaves_cases(std::strtoull(argv[2], nullptr, 10));
   if (argc >= 3 && std::strcmp(argv[1], "gpu-barriers") == 0)
     return gpu_barriers_cases(std::strtoull(argv[2], nullptr, 10));
