@@ -1,10 +1,15 @@
-// copyback.rs (larp-gpu 06c7b857), non-diagnostics code: the read Maps of textures the card writes (mapped), the
-// list behind a submission that copies them and the readback objects back (behind), the copies' runs (ran), and
-// install(). See copyback.h. Every call outside the module is a CopiesCalls entry (real ones in copyback_win.cpp).
+// copyback.rs (larp-gpu 06c7b857): the read Maps of textures the card writes (mapped), the list behind a submission
+// that copies them and the readback objects back (behind), the copies' runs (ran), and install(); its diagnostics
+// (the switch for the whole module, the check, the report). See copyback.h. Every call outside the module is a
+// CopiesCalls entry (real ones in copyback_win.cpp).
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
+#include <format>
+#include <mutex>
+#include <string>
 
 #include "larp/gpu/copyback.h"
 #include "larp/gpu/shadow_copy.h"
@@ -35,8 +40,7 @@ std::atomic<bool> g_once_offset, g_once_refused;
 // Texture Maps seen (mapped): of a read lock of a texture the host writes or wrote; of a read lock of one the title
 // fills that the host never wrote (left alone); of a lock that may write; whose out pointer is not a lock of
 // tex_lock's for this resource. Read Maps of a texture the host writes or wrote: answered with its readback buffer;
-// with title memory, as the buffer was refused, or as the lock's offset of the subresource is not 0. 7-9: the
-// diagnostics check's.
+// with title memory, as the buffer was refused, or as the lock's offset of the subresource is not 0.
 constexpr usize kMapRead = 0;
 constexpr usize kMapReadTitle = 1;
 constexpr usize kMapWrite = 2;
@@ -44,7 +48,12 @@ constexpr usize kMapNoLock = 3;
 constexpr usize kMapBuffer = 4;
 constexpr usize kMapRefused = 5;
 constexpr usize kMapOffset = 6;
+// The water samplers' calls the check saw (diagnostics), by set; of set B's, those of a slot whose written flag is
+// not set (the title reads zeros by its own rule).
+constexpr usize kWaterReads = 7;  // + set
+constexpr usize kWaterUnwritten = 9;
 constexpr usize N = kMapCounts;
+static_assert(kWaterUnwritten + 1 == N);
 
 std::array<std::atomic<u64>, N> g_ever{};
 
@@ -80,7 +89,27 @@ std::optional<u8> lock_mode(resource::This resource, u8** out) {
   return lock[0x3C];
 }
 
+// -1: LARP_DIAGNOSTICS decides; 0, 1: set by the tests.
+std::atomic<int> g_forced{-1};
+
+// `v` with `precision` decimals, as the Rust's `{:.N}` says it.
+std::string num(f64 v, int precision) {
+  if (std::isnan(v)) return "NaN";
+  return std::format("{:.{}f}", v, precision);
+}
+
 }  // namespace
+
+bool diagnostics() noexcept {
+  const int forced = g_forced.load(kRelaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
+
+void detail::set_diagnostics(std::optional<bool> on) noexcept { g_forced.store(on ? (*on ? 1 : 0) : -1, kRelaxed); }
 
 const CopiesCalls& copies_calls() noexcept {
   if (const CopiesCalls* c = g_calls.load(std::memory_order_acquire)) return *c;
@@ -111,6 +140,10 @@ void set_copies_calls(const CopiesCalls& c) noexcept {
   LARP_COPIES_FILL(record_textures)
   LARP_COPIES_FILL(record_behind)
   LARP_COPIES_FILL(warn)
+  LARP_COPIES_FILL(judge_read)
+  LARP_COPIES_FILL(report_buffers)
+  LARP_COPIES_FILL(report_readbacks)
+  LARP_COPIES_FILL(debug)
 #undef LARP_COPIES_FILL
   g_calls.store(t, std::memory_order_release);
 }
@@ -152,6 +185,7 @@ std::optional<u8*> mapped(resource::This resource, const void* read, u8** out) {
       c.texture_buffer(reinterpret_cast<usize>(resource), Case::ReadMap);
   if (buffer) {
     add(kMapBuffer, 1);
+    if (diagnostics()) c.judge_read(*buffer);
     return reinterpret_cast<u8*>(*buffer);
   }
   add(kMapRefused, 1);
@@ -219,6 +253,70 @@ void ran(std::vector<Back> backs) {
     const std::shared_ptr<Kept> k = std::move(b.kept);  // let go at each turn, as the Rust's
     c.ran(*k, b.frame);
   }
+}
+
+// ----- The check (diagnostics) -----
+
+void check::read_buffer(usize address) {
+  if (!diagnostics()) return;
+  calls().judge_read(address);
+}
+
+void check::read_views(usize query) {
+  if (!diagnostics() || query == 0) return;
+  // The title's query object, which the sampler reads (in place, as the Rust's).
+  const u8* const at = reinterpret_cast<const u8*>(query);
+  u32 count = 0;
+  std::memcpy(&count, at + 12, sizeof count);
+  const usize n = std::min<u32>(count, 3);
+  for (usize k = 0; k < n; ++k) {
+    for (const usize off : {24 + 32 * k, 120 + 32 * k}) calls().judge_read(le_usize(at + off));
+  }
+}
+
+void check::read_water(WaterSet set, std::span<const usize> cpus, std::optional<bool> written) {
+  if (!diagnostics()) return;
+  add(kWaterReads + static_cast<usize>(set), 1);
+  if (written == false) {
+    add(kWaterUnwritten, 1);
+    return;
+  }
+  for (const usize cpu : cpus) calls().judge_read(cpu);
+}
+
+// ----- The report (diagnostics) -----
+
+void report(f64 frames) {
+  if (!diagnostics()) return;
+  const CopiesCalls& c = calls();
+  static std::mutex last_lock;
+  static std::array<u64, N> last{};
+  std::array<u64, N> ever{};
+  for (usize i = 0; i < N; ++i) ever[i] = g_ever[i].load(kRelaxed);
+  std::array<u64, N> d{};
+  {
+    const std::lock_guard g(last_lock);
+    for (usize i = 0; i < N; ++i) d[i] = ever[i] - last[i];
+    last = ever;
+  }
+  const auto per = [&](usize i) { return static_cast<f64>(d[i]) / frames; };
+  c.debug(std::format(
+      "  texture Maps per frame: of a read lock of a texture the host writes or wrote {}: answered with its readback "
+      "buffer {}, with title memory as the buffer was refused {}, as the lock's offset is not 0 {}; of a read lock "
+      "of one the title fills and the host never wrote, left alone {}; of a lock that may write {}; not through a "
+      "lock of tex_lock's, mode not known {}; since the start answered with the buffer {}, refused {}, an offset {}; "
+      "the Map waits for no copy (0 ms)",
+      num(per(kMapRead), 2), num(per(kMapBuffer), 2), num(per(kMapRefused), 2), num(per(kMapOffset), 2),
+      num(per(kMapReadTitle), 2), num(per(kMapWrite), 2), num(per(kMapNoLock), 2), ever[kMapBuffer], ever[kMapRefused],
+      ever[kMapOffset]));
+  c.report_buffers(frames);
+  c.report_readbacks(frames);
+  c.debug(std::format(
+      "  copies back checked, the CPU water query's samplers per frame: set B (the height fields' ring) {}, of them "
+      "of a slot whose written flag is not set {} (zeros by the title's rule); set A (the composite) {}; since the "
+      "start {} / {}",
+      num(per(kWaterReads + 1), 1), num(per(kWaterUnwritten), 2), num(per(kWaterReads), 1), ever[kWaterReads + 1],
+      ever[kWaterReads]));
 }
 
 // ----- In the tables that ask it -----

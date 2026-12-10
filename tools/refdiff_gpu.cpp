@@ -1635,6 +1635,9 @@ int gpu_copyback_run(int argc, char** argv);
 int gpu_copyback_readbacks_run(int argc, char** argv);
 // tools/refdiff_gpu_copyback_buffers.cpp: copyback/buffers.rs; -1 where the mode is not its.
 int gpu_copyback_buffers_run(int argc, char** argv);
+// tools/refdiff_gpu_copyback_diag.cpp: copyback.rs's, buffers.rs's and readbacks.rs's diagnostics; -1 where the
+// mode is not its.
+int gpu_copyback_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_cardzones_list.cpp: cardzones.rs's list side; -1 where the mode is not its.
 int gpu_cardzones_list_run(int argc, char** argv);
 // tools/refdiff_gpu_cardzones_sums.cpp: cardzones.rs's sums; -1 where the mode is not its.
@@ -1825,6 +1828,7 @@ int gpu_run(int argc, char** argv) {
     return copyback_readbacks;
   if (const int copyback_buffers = gpu_copyback_buffers_run(argc, argv); copyback_buffers >= 0)
     return copyback_buffers;
+  if (const int copyback_diag = gpu_copyback_diag_run(argc, argv); copyback_diag >= 0) return copyback_diag;
   if (const int cardzones_list = gpu_cardzones_list_run(argc, argv); cardzones_list >= 0) return cardzones_list;
   if (const int cardzones_sums = gpu_cardzones_sums_run(argc, argv); cardzones_sums >= 0) return cardzones_sums;
   if (const int queues_slotfree = gpu_queues_slotfree_run(argc, argv); queues_slotfree >= 0) return queues_slotfree;

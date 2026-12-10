@@ -732,7 +732,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/cardzones_install_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/copyback_buffers_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/copyback_readbacks_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/copyback_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/copyback_test.cpp tests/unit/gpu/copyback_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_inputs_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_prepare_test.cpp)
@@ -954,6 +954,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_copyback COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copyback -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_copyback_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copyback_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # copyback.rs's, copyback/buffers.rs's and copyback/readbacks.rs's diagnostics: the check of the readback buffers'
+  # reads, the readback objects' check and compares, their counts and the frame lines
+  # (tools/refdiff_gpu_copyback_diag.cpp; refdiff-rs runs the three files as they are), 1,200 cases.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_copyback_diag.cpp)
+  add_test(NAME refdiff_gpu_copyback_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copyback-diag -DARGS=1200
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_copyback_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copyback_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # dlssfg.rs's pure side (tools/refdiff_gpu_dlssfg_pure.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_dlssfg_pure.cpp)

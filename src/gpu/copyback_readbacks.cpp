@@ -1,9 +1,11 @@
-// copyback/readbacks.rs (larp-gpu 06c7b857, non-diagnostics code): readback objects, the GPU's from their creation
-// to their release, copied back behind the submissions that write them and landed at the title's address once each
-// has run. Every call outside the module is a ReadbacksCalls entry (copyback_readbacks_win.cpp has the real ones).
+// copyback/readbacks.rs (larp-gpu 06c7b857): readback objects, the GPU's from their creation to their release,
+// copied back behind the submissions that write them and landed at the title's address once each has run; with its
+// diagnostics (the objects' own counts, the check at a read lock, the copies that only compare, the report). Every
+// call outside the module is a ReadbacksCalls entry (copyback_readbacks_win.cpp has the real ones).
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <format>
 #include <map>
 #include <memory>
@@ -89,8 +91,16 @@ constexpr usize CPU_WRITE_BYTES = 29;
 constexpr usize CPU_WRITES_IN_AIR = 30;
 constexpr usize CPU_WRITES_NO_COPY = 31;
 constexpr usize CLOSE_NOT_JUDGED = 32;
-// 33-40: the check's (diagnostics).
-static_assert(kReadbackCounts == 41);
+// The check (diagnostics).
+constexpr usize C_READS = 33;
+constexpr usize C_EQUAL = 34;
+constexpr usize C_DIFFERENT = 35;
+constexpr usize C_NOT_HASHED = 36;
+constexpr usize VERIFY_COPIES = 37;
+constexpr usize VERIFY_EQUAL = 38;
+constexpr usize VERIFY_DIFFERENT = 39;
+constexpr usize VERIFY_SKIPPED = 40;
+static_assert(kReadbackCounts == VERIFY_SKIPPED + 1);
 
 std::array<std::atomic<u64>, kReadbackCounts> g_ever{};
 
@@ -98,6 +108,9 @@ void add(usize i, u64 n) noexcept { g_ever[i].fetch_add(n, kRelaxed); }
 
 // Said once (each site its own).
 std::atomic<bool> g_once_not_mapped{false}, g_said_write_lock{false};
+
+// With the check: compares asked for and not yet sent.
+std::atomic<bool> g_verify_waiting{false};
 bool first_time(std::atomic<bool>& said) noexcept { return !said.exchange(true, kRelaxed); }
 
 // By start; they do not overlap.
@@ -161,20 +174,35 @@ void finish_upload(Readback& rb, const Hash& hash) {
   rb.seq.fetch_add(2, std::memory_order_release);
 }
 
-enum class Compared : u8 { NotJudged, Equal, Different };
+// What compare_seqlocked found: not judged (a landing or upload ran concurrently, or title memory was unreadable);
+// equal to the hash at the observed even seq; different (or no hash) at an uncontested even seq. `now` and `seq`
+// with Equal and Different, `had_hash` with Different.
+struct Compared {
+  enum Kind : u8 { NotJudged, Equal, Different };
+  Kind kind = NotJudged;
+  Hash now{};
+  u64 seq = 0;
+  bool had_hash = false;
+};
 
 // Title memory's hash taken under the seq seqlock, compared with the hash only if seq stayed even and unchanged
 // across the read and the hash's lookup.
 Compared compare_seqlocked(Readback& rb) {
   const u64 seq = rb.seq.load(std::memory_order_acquire);
-  if (seq % 2 != 0) return Compared::NotJudged;
+  if (seq % 2 != 0) return {};
   const std::optional<Hash> now = title_hash(rb);
-  if (!now) return Compared::NotJudged;
+  if (!now) return {};
   std::atomic_thread_fence(std::memory_order_acquire);
   std::lock_guard g(rb.hash_lock);
-  if (rb.seq.load(std::memory_order_acquire) != seq) return Compared::NotJudged;
-  if (rb.hash && *rb.hash == *now) return Compared::Equal;
-  return Compared::Different;
+  if (rb.seq.load(std::memory_order_acquire) != seq) return {};
+  if (rb.hash && *rb.hash == *now) return {Compared::Equal, *now, seq, true};
+  return {Compared::Different, *now, seq, rb.hash.has_value()};
+}
+
+// `v` with `precision` decimals, as the Rust's `{:.N}` says it.
+std::string num(f64 v, int precision) {
+  if (std::isnan(v)) return "NaN";
+  return std::format("{:.{}f}", v, precision);
 }
 
 // shadow.rs's joined: sorted, the ranges that meet or touch joined.
@@ -237,6 +265,7 @@ void Writes::insert(usize from, usize to) {
 
 void created(usize start, usize len, bool coherent) {
   auto rb = std::make_shared<Readback>(start, len);
+  rb->coherent = coherent;
   // What the layer leaves there to begin with is what the creation left: a lock closed before the card copy is
   // made is then judged against it, not taken for a CPU write.
   {
@@ -284,6 +313,12 @@ std::shared_ptr<Readback> of(usize start, usize len) {
   auto rb = at(start);
   if (rb && rb->len != len) rb.reset();
   return rb;
+}
+
+void copy_made(Readback& rb, const std::shared_ptr<shadow::Shadow>& copy) {
+  if (!diagnostics()) return;
+  std::lock_guard g(rb.copy_lock);
+  rb.copy = copy;
 }
 
 bool released(usize start) {
@@ -350,6 +385,40 @@ std::vector<Copy> copies(std::span<const list::HostList* const> runs, u64 number
     }
     out.emplace_back(std::move(w.rb), std::move(w.shadow), buffer, joined(std::move(w.ranges)));
   }
+  if (diagnostics() && g_verify_waiting.exchange(false, kRelaxed)) {
+    std::vector<std::shared_ptr<Readback>> all;
+    {
+      std::shared_lock map(g_objects_lock);
+      all.reserve(g_objects.size());
+      for (const auto& [start, rb] : g_objects) all.push_back(rb);
+    }
+    for (std::shared_ptr<Readback>& slot : all) {
+      std::shared_ptr<Readback> rb = std::move(slot);  // let go at the end of each turn, as the Rust's loop does
+      std::optional<Verify> v;
+      {
+        std::lock_guard g(rb->verify_lock);
+        v = std::exchange(rb->verify, std::nullopt);
+      }
+      if (!v) continue;
+      std::shared_ptr<shadow::Shadow> shadow;
+      {
+        std::lock_guard g(rb->copy_lock);
+        shadow = rb->copy.lock();
+      }
+      if (shadow && std::any_of(out.begin(), out.end(), [&](const Copy& cp) { return cp.rb == rb; })) shadow.reset();
+      if (!shadow) {
+        add(VERIFY_SKIPPED, 1);
+        continue;
+      }
+      ID3D12Resource* const buffer = buffer_of(*rb, number);
+      if (buffer == nullptr) {
+        add(VERIFY_SKIPPED, 1);
+        continue;
+      }
+      const usize len = rb->len;
+      out.emplace_back(std::move(rb), std::move(shadow), buffer, std::vector<std::pair<usize, usize>>{{0, len}}, v);
+    }
+  }
   return out;
 }
 
@@ -372,16 +441,56 @@ void recorded(const list::HostList* last, std::vector<Copy> copies, u64 frame) {
   std::vector<Back> backs;
   backs.reserve(copies.size());
   for (Copy& cp : copies) {
-    add(COPIES, 1);
-    add(COPY_BYTES, cp.bytes());
-    cp.rb->sent.fetch_add(1, kRelaxed);
-    {
+    if (cp.verify) {
+      add(VERIFY_COPIES, 1);
+    } else {
+      add(COPIES, 1);
+      add(COPY_BYTES, cp.bytes());
+      cp.rb->sent.fetch_add(1, kRelaxed);
       std::lock_guard g(cp.rb->in_air_lock);
       cp.rb->in_air.push_back(frame);
     }
     backs.push_back(Back{std::move(cp), frame});
   }
   if (const auto defer = calls().defer_backs) defer(last, std::move(backs));
+}
+
+// A copy that only compares (diagnostics): the card's bytes, unchanged by any landing, upload or copy sent since
+// the read, against title memory's hash then.
+void verify(const Copy& copy, const Verify& v) {
+  const ReadbacksCalls& c = calls();
+  Readback& rb = *copy.rb;
+  bool alive = false;
+  {
+    std::lock_guard a(rb.alive_lock);
+    alive = rb.alive;
+  }
+  if (!alive || rb.seq.load(std::memory_order_acquire) != v.seq || rb.sent.load(kRelaxed) != v.sent) {
+    add(VERIFY_SKIPPED, 1);
+    return;
+  }
+  u8* const data = c.map(copy.buffer, 0, rb.len);
+  if (data == nullptr) {
+    add(VERIFY_SKIPPED, 1);
+    return;
+  }
+  const Hash card = blake3_256(std::span<const u8>(data, rb.len));
+  c.unmap(copy.buffer);
+  if (card == v.hash) {
+    add(VERIFY_EQUAL, 1);
+    return;
+  }
+  add(VERIFY_DIFFERENT, 1);
+  static std::mutex said_lock;
+  static std::vector<usize> said;
+  std::lock_guard g(said_lock);
+  if (std::find(said.begin(), said.end(), rb.start) == said.end()) {
+    said.push_back(rb.start);
+    c.warn(
+        std::format("readback objects checked: the card's bytes differ from title memory at a read lock with no "
+                    "copy in the air (said once per object) start={:#x} len={}",
+                    rb.start, rb.len));
+  }
 }
 
 void land(std::vector<Back> backs) {
@@ -391,6 +500,10 @@ void land(std::vector<Back> backs) {
     Back back = std::move(slot);  // let go at the end of each turn, after the alive lock
     const Copy& cp = back.copy;
     Readback& rb = *cp.rb;
+    if (cp.verify) {
+      verify(cp, *cp.verify);
+      continue;
+    }
     {
       std::lock_guard g(rb.in_air_lock);
       if (!rb.in_air.empty()) rb.in_air.pop_front();
@@ -418,6 +531,7 @@ void land(std::vector<Back> backs) {
     // The whole object as the layer leaves it: what a lock's close compares title memory with.
     finish_land(rb, title_hash(rb));
     rb.landed_sent.store(back.frame + 1, kRelaxed);
+    rb.landings.fetch_add(1, kRelaxed);
     add(LANDED, 1);
     add(LANDED_BYTES, cp.bytes());
   }
@@ -426,6 +540,50 @@ void land(std::vector<Back> backs) {
 void sent_up(Readback& rb, std::span<const u8> bytes) { finish_upload(rb, blake3_256(bytes)); }
 
 // ----- The title's locks -----
+
+namespace {
+
+// The check at a read lock (diagnostics), once a frame per object: title memory against what the layer last left
+// there; and every few frames, with no copy in the air, a copy behind the next submission that only compares the
+// card's bytes with title memory at this read.
+void check(Readback& rb, bool nothing_in_air, u64 frame) {
+  if (rb.checked.exchange(frame + 1, kRelaxed) == frame + 1) return;
+  add(C_READS, 1);
+  const Compared got = compare_seqlocked(rb);
+  if (got.kind == Compared::NotJudged) {
+    add(C_NOT_HASHED, 1);
+    return;
+  }
+  // None: no hash to compare with.
+  const std::optional<bool> equal = got.kind == Compared::Equal
+                                        ? std::optional<bool>(true)
+                                        : (got.had_hash ? std::optional<bool>(false) : std::optional<bool>());
+  constexpr u64 kVerifyEvery = 8;
+  const u64 last = rb.verified.load(kRelaxed);
+  if (nothing_in_air && (last == 0 || frame + 1 >= last + kVerifyEvery)) {
+    rb.verified.store(frame + 1, kRelaxed);
+    {
+      std::lock_guard g(rb.verify_lock);
+      rb.verify = Verify{got.now, got.seq, rb.sent.load(kRelaxed)};
+    }
+    g_verify_waiting.store(true, kRelaxed);
+  }
+  if (!equal) {
+    add(C_NOT_HASHED, 1);
+  } else if (*equal) {
+    add(C_EQUAL, 1);
+  } else {
+    add(C_DIFFERENT, 1);
+    if (!rb.said.exchange(true, kRelaxed)) {
+      calls().debug(
+          std::format("readback objects checked: title memory at a read lock differs from what the layer "
+                      "last left there (said once per object) start={:#x} len={}",
+                      rb.start, rb.len));
+    }
+  }
+}
+
+}  // namespace
 
 void locked(Readback& rb, bool read) {
   const ReadbacksCalls& c = calls();
@@ -442,21 +600,29 @@ void locked(Readback& rb, bool read) {
   }
   const u64 landed = rb.landed_sent.load(kRelaxed);
   const u64 frame = c.frame_current();
+  usize found = 0;
   if (landed == 0 && !in_air) {
     add(READ_NEVER, 1);
+    found = 3;
   } else if (landed == 0) {
     add(READ_NOTHING, 1);
+    found = 2;
   } else if (in_air) {
     const u64 age = std::clamp<u64>(frame > landed - 1 ? frame - (landed - 1) : 0, 1, 3);
     add(READ_IN_AIR + static_cast<usize>(age) - 1, 1);
+    found = 1;
   } else {
     add(READ_CURRENT, 1);
+  }
+  if (diagnostics()) {
+    rb.reads[found].fetch_add(1, kRelaxed);
+    check(rb, !in_air, frame);
   }
 }
 
 void closing(Readback& rb) {
   add(CLOSES, 1);
-  switch (compare_seqlocked(rb)) {
+  switch (compare_seqlocked(rb).kind) {
     case Compared::NotJudged:
       add(CLOSE_NOT_JUDGED, 1);
       return;
@@ -468,6 +634,7 @@ void closing(Readback& rb) {
   }
   add(CPU_WRITES, 1);
   add(CPU_WRITE_BYTES, static_cast<u64>(rb.len));
+  if (diagnostics()) rb.cpu_writes.fetch_add(1, kRelaxed);
   bool in_air = false;
   {
     std::lock_guard g(rb.in_air_lock);
@@ -475,6 +642,105 @@ void closing(Readback& rb) {
   }
   if (in_air) add(CPU_WRITES_IN_AIR, 1);
   if (!calls().readback_written(static_cast<u64>(rb.start))) add(CPU_WRITES_NO_COPY, 1);
+}
+
+// ----- The report (diagnostics) -----
+
+void report(f64 frames) {
+  if (!diagnostics()) return;
+  static std::mutex last_lock;
+  static std::array<u64, kReadbackCounts> last{};
+  constexpr usize N = kReadbackCounts;
+  std::array<u64, N> ever{};
+  for (usize i = 0; i < N; ++i) ever[i] = g_ever[i].load(kRelaxed);
+  std::array<u64, N> d{};
+  {
+    const std::lock_guard g(last_lock);
+    for (usize i = 0; i < N; ++i) d[i] = ever[i] - last[i];
+    last = ever;
+  }
+  const auto per = [&](usize i) { return static_cast<f64>(d[i]) / frames; };
+  const auto mb = [&](usize i) { return static_cast<f64>(d[i]) / 1e6 / frames; };
+  // Now, by heap and size: objects, and since their making copies sent, landed, read locks by what they found, CPU
+  // writes found.
+  struct Group {
+    u64 n = 0;
+    u64 sent = 0;
+    u64 landed = 0;
+    std::array<u64, kFound> reads{};
+    u64 cpu = 0;
+  };
+  std::map<std::pair<bool, usize>, Group> groups;
+  std::array<std::pair<u64, u64>, 2> now{};
+  {
+    std::shared_lock map(g_objects_lock);
+    for (const auto& [start, rb] : g_objects) {
+      Group& g = groups[{rb->coherent, rb->len}];
+      g.n += 1;
+      g.sent += rb->sent.load(kRelaxed);
+      g.landed += rb->landings.load(kRelaxed);
+      for (usize i = 0; i < kFound; ++i) g.reads[i] += rb->reads[i].load(kRelaxed);
+      g.cpu += rb->cpu_writes.load(kRelaxed);
+      auto& h = now[rb->coherent ? 1 : 0];
+      h.first += 1;
+      h.second += static_cast<u64>(rb->len);
+    }
+  }
+  const ReadbacksCalls& c = calls();
+  const u64 landed = d[LANDED] + d[GONE] + d[NOT_MAPPED];
+  c.debug(std::format(
+      "  copies back of readback objects (the GPU's from their creation, copied back behind the submissions that "
+      "write them; never refreshed or asked about): now {} in the coherent heap ({} MB), {} in the write-combined "
+      "heap ({} MB); since the start made {} / {} ({} / {} MB), released {}, let go under a creation over them {} "
+      "(expected 0). Per frame: submissions writing one {}; copies {} ({} MB); not made: no read-back buffer {}, no "
+      "list {}; read-back buffers made {} ({} MB); landed {} ({} MB), frames from send to landing mean {} (most "
+      "since the start {}); not written: released {}, not mapped {}",
+      now[1].first, num(static_cast<f64>(now[1].second) / 1e6, 3), now[0].first,
+      num(static_cast<f64>(now[0].second) / 1e6, 3), ever[MADE + 1], ever[MADE],
+      num(static_cast<f64>(ever[MADE_BYTES + 1]) / 1e6, 2), num(static_cast<f64>(ever[MADE_BYTES]) / 1e6, 2),
+      ever[RELEASED], ever[OVER], num(per(WRITER_SUBMISSIONS), 1), num(per(COPIES), 1), num(mb(COPY_BYTES), 3),
+      num(per(NO_BUFFER), 2), num(per(NO_LIST), 2), num(per(BUFFERS), 2), num(mb(BUFFER_BYTES), 3), num(per(LANDED), 1),
+      num(mb(LANDED_BYTES), 3),
+      num(landed > 0 ? static_cast<f64>(d[LATENCY_FRAMES]) / static_cast<f64>(landed) : 0.0, 2), ever[LATENCY_MOST],
+      num(per(GONE), 2), num(per(NOT_MAPPED), 2)));
+  u64 reads_ever = 0;
+  for (usize i = READ_CURRENT; i <= READ_NEVER; ++i) reads_ever += ever[i];
+  u64 in_air_ever = 0;
+  for (usize i = READ_IN_AIR; i <= READ_NOTHING; ++i) in_air_ever += ever[i];
+  c.debug(std::format(
+      "  readback objects' locks per frame: read locks {}: every copy sent had landed (the newest GPU write handed "
+      "back) {}, a newer copy in the air (the last landed handed back, its copy sent up to 1 frame before {}, 2 {}, "
+      "3 or more {}), a copy in the air and none landed {}, no copy ever sent (the GPU never wrote it) {}; locks "
+      "that may write {} (since the start {}); at a lock's close {}: title memory as the layer left it {}, a CPU "
+      "write found and the object sent up whole {} ({} MB; of them with a copy in the air {}, before its card copy "
+      "was made {}), not judged {}; the read waits for no copy (0 ms); since the start {} read locks, {} with a copy "
+      "in the air, {} CPU writes found",
+      num(per(READ_CURRENT) + per(READ_IN_AIR) + per(READ_IN_AIR + 1) + per(READ_IN_AIR + 2) + per(READ_NOTHING) +
+              per(READ_NEVER),
+          2),
+      num(per(READ_CURRENT), 2), num(per(READ_IN_AIR), 2), num(per(READ_IN_AIR + 1), 2), num(per(READ_IN_AIR + 2), 2),
+      num(per(READ_NOTHING), 2), num(per(READ_NEVER), 2), num(per(WRITE_LOCKS), 2), ever[WRITE_LOCKS],
+      num(per(CLOSES), 2), num(per(CLOSE_UNCHANGED), 2), num(per(CPU_WRITES), 2), num(mb(CPU_WRITE_BYTES), 3),
+      num(per(CPU_WRITES_IN_AIR), 2), num(per(CPU_WRITES_NO_COPY), 2), num(per(CLOSE_NOT_JUDGED), 2), reads_ever,
+      in_air_ever, ever[CPU_WRITES]));
+  for (const auto& [key, g] : groups) {
+    u64 reads = 0;
+    for (const u64 r : g.reads) reads += r;
+    c.debug(
+        std::format("  readback objects of {} B in the {} heap: {} now; since their making copies sent {}, "
+                    "landed {}; read locks {} (every copy landed {}, a newer copy in the air {}, a copy in the air "
+                    "and none landed {}, never written {}); CPU writes found at a lock's close {}",
+                    key.second, key.first ? "coherent" : "write-combined", g.n, g.sent, g.landed, reads, g.reads[0],
+                    g.reads[1], g.reads[2], g.reads[3], g.cpu));
+  }
+  c.debug(std::format(
+      "  readback objects checked per frame, read locks judged (once a frame per object) {}: title memory against "
+      "what the layer last left there: equal {}, different {}, not hashed {}; copies that only compare {}: the card's "
+      "bytes equal to title memory at the read {}, different {} (expected 0), not judged {}; since the start {} "
+      "judged, {} different, {} compares, {} the card different",
+      num(per(C_READS), 2), num(per(C_EQUAL), 2), num(per(C_DIFFERENT), 2), num(per(C_NOT_HASHED), 2),
+      num(per(VERIFY_COPIES), 2), num(per(VERIFY_EQUAL), 2), num(per(VERIFY_DIFFERENT), 2), num(per(VERIFY_SKIPPED), 2),
+      ever[C_READS], ever[C_DIFFERENT], ever[VERIFY_EQUAL] + ever[VERIFY_DIFFERENT], ever[VERIFY_DIFFERENT]));
 }
 
 namespace detail {

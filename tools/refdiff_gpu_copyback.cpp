@@ -399,6 +399,7 @@ void run(u32 n) {
 
 int gpu_copyback_run(int argc, char** argv) {
   if (argc < 3 || std::string_view(argv[1]) != "gpu-copyback") return -1;
+  larp::gpu::copyback::detail::set_diagnostics(false);  // the non-diagnostics code alone, whatever the build
   run(static_cast<u32>(std::strtoul(argv[2], nullptr, 10)));
   return 0;
 }

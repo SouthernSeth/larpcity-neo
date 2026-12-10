@@ -163,3 +163,12 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `copyback`'s diagnostics (`gpu/copyback.h`; copyback.rs's, buffers.rs's and readbacks.rs's): the
+  check of the title's reads of readback buffers (`judge_read`, by the buffers' mapped addresses, from
+  a read Map and from `check::read_buffer`, `read_views` and `read_water`), the readback objects' own
+  counts, their check at a read lock and the copies that only compare the card's bytes
+  (`copy_made`, `verify`), and the frame lines (`report`, `report_buffers`, `readbacks::report`). Built
+  always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); the calls between the three are
+  `CopiesCalls` entries with real ones. Their callers (copystat's report, the front end's detours of
+  the water samplers and the query step) wait for their ports. `refdiff_gpu_copyback_diag` compares
+  them with the three files as they are.

@@ -1,7 +1,12 @@
-// copyback/buffers.rs (larp-gpu 06c7b857), non-diagnostics code: see copyback.h.
+// copyback/buffers.rs (larp-gpu 06c7b857), with its diagnostics (the check's reads by mapped address, judge_read,
+// report_buffers): see copyback.h.
 #include <algorithm>
+#include <cmath>
+#include <format>
 #include <map>
+#include <mutex>
 #include <shared_mutex>
+#include <string>
 
 #include "larp/gpu/copyback.h"
 #include "larp/gpu/host_list.h"
@@ -51,8 +56,15 @@ constexpr usize ITEMS = FIRST_COPIES + 5;
 constexpr usize ITEM_COPIES = FIRST_COPIES + 6;
 constexpr usize ITEM_NOT_COPIED = FIRST_COPIES + 7;
 constexpr usize ITEMS_FREED = FIRST_COPIES + 8;
-constexpr usize N = FIRST_COPIES + 9;
-static_assert(N == kBufferCounts);
+static_assert(FIRST_COPIES + 9 == kBufferCounts);
+// The check's reads (diagnostics): judged (once a frame per buffer), by case; before any copy had run; with a copy
+// sent two frames ago or more not yet run; at an address of no buffer.
+constexpr usize READS_BY = FIRST_COPIES + 9;           // + Case
+constexpr usize READ_BEFORE_ANY = READS_BY + kCases;   // + Case
+constexpr usize READ_LATE = READ_BEFORE_ANY + kCases;  // + Case
+constexpr usize READ_NO_BUFFER = READ_LATE + kCases;
+constexpr usize N = READ_NO_BUFFER + 1;
+static_assert(N == kBufferDiagCounts);
 
 std::array<std::atomic<u64>, N> g_ever{};
 
@@ -130,6 +142,8 @@ struct ItemBlock {
 
 struct Kepts {
   std::map<usize, std::shared_ptr<Kept>> by_resource;
+  // By the buffer's mapped address: what the check finds a reader's pointer in (diagnostics).
+  std::map<usize, std::shared_ptr<Kept>> by_data;
   // Asked for with a host copy already made, or owed a copy no list could take: copied behind the next submission.
   std::vector<Work> first;
   std::map<usize, ItemBlock> items;
@@ -229,6 +243,7 @@ std::expected<usize, std::string_view> make_kept(usize resource, Case c) {
       return first;
     }
     g_kept.by_resource.emplace(resource, k);
+    if (diagnostics()) g_kept.by_data.insert_or_assign(data, k);
     if (before) g_kept.first.emplace_back(k, copy);
   }
   add(MADE_BY + at(c), 1);
@@ -265,6 +280,7 @@ void forget(usize resource) {
     if (it == g_kept.by_resource.end()) return;
     k = std::move(it->second);
     g_kept.by_resource.erase(it);
+    g_kept.by_data.erase(k->data);
     std::erase_if(g_kept.first, [&](const Work& f) { return f.first == k; });
   }
   release(block_of(*k));
@@ -434,6 +450,113 @@ bool item_free(usize block) {
   return true;
 }
 
+// ----- The check (diagnostics) -----
+
+void judge_read(usize address) {
+  if (!diagnostics() || address == 0) return;
+  std::shared_ptr<Kept> k;
+  {
+    std::shared_lock lock(g_lock);
+    if (const auto it = g_kept.by_data.find(address); it != g_kept.by_data.end()) k = it->second;
+  }
+  if (!k) {
+    add(READ_NO_BUFFER, 1);
+    return;
+  }
+  const u64 frame = calls().frame_current();
+  if (k->checked.exchange(frame + 1, kRelaxed) == frame + 1) return;
+  const usize c = at(k->case_);
+  add(READS_BY + c, 1);
+  if (k->ran_sent.load(kRelaxed) == 0) add(READ_BEFORE_ANY + c, 1);
+  std::optional<u64> oldest;
+  {
+    std::scoped_lock lock(k->in_air_lock);
+    if (!k->in_air.empty()) oldest = k->in_air.front();
+  }
+  if (oldest && frame >= *oldest + 2) add(READ_LATE + c, 1);
+}
+
+// ----- The report (diagnostics) -----
+
+namespace {
+
+// `v` with `precision` decimals, as the Rust's `{:.N}` says it.
+std::string num(f64 v, int precision) {
+  if (std::isnan(v)) return "NaN";
+  return std::format("{:.{}f}", v, precision);
+}
+
+}  // namespace
+
+void report_buffers(f64 frames) {
+  if (!diagnostics()) return;
+  static std::mutex last_lock;
+  static std::array<u64, N> last{};
+  std::array<u64, N> ever{};
+  for (usize i = 0; i < N; ++i) ever[i] = g_ever[i].load(kRelaxed);
+  std::array<u64, N> d{};
+  {
+    const std::lock_guard g(last_lock);
+    for (usize i = 0; i < N; ++i) d[i] = ever[i] - last[i];
+    last = ever;
+  }
+  const auto per = [&](usize i) { return num(static_cast<f64>(d[i]) / frames, 2); };
+  const auto per1 = [&](usize i) { return num(static_cast<f64>(d[i]) / frames, 1); };
+  const auto mb = [&](usize i, int precision) { return num(static_cast<f64>(d[i]) / 1e6 / frames, precision); };
+  std::array<u64, kCases> by_case{};
+  u64 now_bytes = 0;
+  {
+    std::shared_lock lock(g_lock);
+    for (const auto& [resource, k] : g_kept.by_resource) by_case[at(k->case_)] += 1;
+    by_case[at(Case::Item)] = g_kept.items.size();
+    for (const auto& [resource, k] : g_kept.by_resource) now_bytes += k->size;
+    for (const auto& [address, b] : g_kept.items) now_bytes += b.block.size;
+  }
+  u64 now = 0;
+  for (const u64 n : by_case) now += n;
+  const auto sum = [&](usize from) {
+    u64 n = 0;
+    for (usize c = 0; c < kCases; ++c) n += ever[from + c];
+    return n;
+  };
+  const CopybackCalls& c = calls();
+  c.debug(std::format(
+      "  readback buffers of textures the card writes and the CPU reads: now {} ({} MB): region maps {}, query "
+      "targets {}, water set targets {}, item blocks {}, read-Mapped textures {}; made since the start {} ({} MB): "
+      "region maps {}, query targets {}, water set targets {}, item blocks {}, read-Mapped textures {}; released {} "
+      "({} MB); asked again {}, refused {}; asked by region views {}, the query step {}, water targets {}, read "
+      "Maps {}; premises: rows at another pitch than the console's {} (of read-Mapped textures {}), more than one "
+      "subresource {} (of read-Mapped textures {}), an item's pitch the host cannot write {}",
+      now, num(static_cast<f64>(now_bytes) / 1e6, 2), by_case[0], by_case[1], by_case[2], by_case[3], by_case[4],
+      ever[MADE], num(static_cast<f64>(ever[MADE_BYTES]) / 1e6, 2), ever[MADE_BY], ever[MADE_BY + 1], ever[MADE_BY + 2],
+      ever[MADE_BY + 3], ever[MADE_BY + 4], ever[RELEASED], num(static_cast<f64>(ever[RELEASED_BYTES]) / 1e6, 2),
+      ever[AGAIN], ever[REFUSED], ever[ASKED], ever[ASKED + 1], ever[ASKED + 2], ever[ASKED + 4], sum(PITCH_DIFFERS),
+      ever[PITCH_DIFFERS + at(Case::ReadMap)], sum(MORE_PARTS), ever[MORE_PARTS + at(Case::ReadMap)],
+      ever[ITEM_PITCH]));
+  const u64 ran = d[RAN];
+  c.debug(std::format(
+      "  readback buffers' copies per frame: region maps {} ({} MB), query targets {} ({} MB), water set targets {} "
+      "({} MB), read-Mapped textures {} ({} MB), item blocks in the title's lists {} ({} MB); of them first copies "
+      "at an ask {}; not recorded (no list behind) {}; run {}, frames from send to run mean {} (most since the start "
+      "{}); items given a block since the start {}, their copies {}, not recorded {}, freed {}",
+      per1(COPIES_BY), mb(COPY_BYTES_BY, 2), per1(COPIES_BY + 1), mb(COPY_BYTES_BY + 1, 2), per1(COPIES_BY + 2),
+      mb(COPY_BYTES_BY + 2, 2), per1(COPIES_BY + 4), mb(COPY_BYTES_BY + 4, 3), per(COPIES_BY + 3),
+      mb(COPY_BYTES_BY + 3, 2), per(FIRST_COPIES), per(NOT_RECORDED), per1(RAN),
+      num(ran > 0 ? static_cast<f64>(d[LATENCY_FRAMES]) / static_cast<f64>(ran) : 0.0, 2), ever[LATENCY_MOST],
+      ever[ITEMS], ever[ITEM_COPIES], ever[ITEM_NOT_COPIED], ever[ITEMS_FREED]));
+  c.debug(std::format(
+      "  readback buffers' reads checked per frame (the water samplers, the query step and the read Maps; once a "
+      "frame per buffer): region maps {}, water set targets {}, query targets {}, read-Mapped textures {}; of them "
+      "before any copy had run {} / {} / {} / {}, with a copy sent two frames ago or more not yet run {} / {} / {} / "
+      "{}; reads at no buffer {}; since the start before any copy {} / {} / {} / {}, with a late copy {} / {} / {} / "
+      "{}",
+      per1(READS_BY), per1(READS_BY + 2), per1(READS_BY + 1), per1(READS_BY + 4), per(READ_BEFORE_ANY),
+      per(READ_BEFORE_ANY + 2), per(READ_BEFORE_ANY + 1), per(READ_BEFORE_ANY + 4), per(READ_LATE), per(READ_LATE + 2),
+      per(READ_LATE + 1), per(READ_LATE + 4), per(READ_NO_BUFFER), ever[READ_BEFORE_ANY], ever[READ_BEFORE_ANY + 2],
+      ever[READ_BEFORE_ANY + 1], ever[READ_BEFORE_ANY + 4], ever[READ_LATE], ever[READ_LATE + 2], ever[READ_LATE + 1],
+      ever[READ_LATE + 4]));
+}
+
 void detail::reset_buffers() {
   Kepts old;
   {
@@ -442,6 +565,7 @@ void detail::reset_buffers() {
     g_kept = Kepts{};
   }
   while (!old.by_resource.empty()) old.by_resource.erase(old.by_resource.begin());
+  while (!old.by_data.empty()) old.by_data.erase(old.by_data.begin());
   for (Work& f : old.first) f = Work{};
   old.first.clear();
   while (!old.items.empty()) old.items.erase(old.items.begin());

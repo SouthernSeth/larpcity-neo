@@ -1,17 +1,27 @@
-// copyback (port of larp-gpu copyback.rs and copyback/ at 06c7b857, non-diagnostics code): the textures the card
-// writes and the title's CPU reads.
+// copyback (port of larp-gpu copyback.rs and copyback/ at 06c7b857): the textures the card writes and the title's
+// CPU reads.
 //
 // buffers.rs (copyback_buffers.cpp): a readback buffer of the layer's per texture, mapped for its life, filled
 // behind each submission whose lists moved the texture into a write state (Kept, texture_buffer, forget, written,
 // record, sent, not_recorded, ran); an item's block (card_written, item_block, item_copy, item_free). Every call
-// outside the module is a CopybackCalls entry (real ones in copyback_buffers_win.cpp). The report and the check are
-// diagnostics, not ported; the counts are (ever()).
+// outside the module is a CopybackCalls entry (real ones in copyback_buffers_win.cpp). The counts are ever().
 //
 // readbacks.rs: namespace readbacks below (copyback_readbacks.cpp).
 //
 // copyback.rs's `writes` is host_list.cpp's (HostListCalls::copyback_writes).
 // copyback.rs's read Maps (mapped), the copies behind a submission (behind) and their runs (ran): copyback.cpp,
 // every call outside it a CopiesCalls entry; install() sets resource.rs's and shadow's lookup entries.
+//
+// Diagnostics (what the Rust's `diagnostics` feature builds), built always and kept when diagnostics()
+// (LARP_DIAGNOSTICS builds, or as detail::set_diagnostics sets it): the check of the title's reads of readback
+// buffers (buffers.rs judge_read, by the buffers' mapped addresses: once a frame per buffer, read before any copy
+// had run or with a copy two frames old or more in the air; called by a read Map and by namespace check: the water
+// query step's read, the query's views, the water samplers); the check of readback objects at a read lock (title
+// memory against what the layer last left there, and every few frames a copy behind the next submission that only
+// compares the card's bytes with it: readbacks' check and verify); the objects' own counts; and the frame lines
+// (report: copyback.rs's, buffers', readbacks'). Their lines are the modules' warn/debug entries. Their callers
+// outside the module (copystat's report, the front end's detours of the water samplers and the query step) are not
+// ported yet.
 #pragma once
 
 #include <array>
@@ -130,6 +140,8 @@ class Kept {
   std::deque<u64> in_air;
   // The frame the last copy that has run was sent in, plus one (0: none has run).
   std::atomic<u64> ran_sent{0};
+  // The frame the check last judged a read of it in, plus one (diagnostics).
+  std::atomic<u64> checked{0};
 };
 
 // A buffer to copy behind a submission: the texture's buffer and its host copy.
@@ -165,9 +177,18 @@ bool item_copy(usize list, usize block);
 // The title frees an item's block. False: no block of ours.
 bool item_free(usize block);
 
-// buffers.rs's counts (EVER; read only by the diagnostics report).
+// buffers.rs's counts (EVER; read only by the diagnostics report): kBufferCounts of them in every build, the
+// check's reads (51-66) besides with the diagnostics.
 inline constexpr usize kBufferCounts = 51;
+inline constexpr usize kBufferDiagCounts = 67;
 [[nodiscard]] u64 ever(usize i) noexcept;
+
+// Diagnostics (buffers.rs). The title reads the buffer at `address` (a reader's pointer: a buffer's start): judged
+// once a frame per buffer, as read before any copy into it had run, or with a copy sent two frames ago or more not
+// yet run; an address of no buffer is counted (judge_read).
+void judge_read(usize address);
+// buffers.rs's frame lines (report), the counts since the last call over `frames` frames.
+void report_buffers(f64 frames);
 
 // A copy into a texture's readback buffer recorded behind a submission, sent in that frame (copyback.rs Back):
 // counted once the submission has run (copyback::ran, gpu-mods-c-7).
@@ -176,10 +197,15 @@ struct Back {
   u64 frame = 0;
 };
 
+// Whether the diagnostics are kept: in LARP_DIAGNOSTICS builds, unless detail::set_diagnostics says otherwise.
+[[nodiscard]] bool diagnostics() noexcept;
+
 namespace detail {
-// Tests and the refdiff: lets the module's state go (in the Rust's drop order: textures' buffers by resource, the
-// owed first copies, items' blocks by address).
+// Tests and the refdiff: lets the module's state go (in the Rust's drop order: textures' buffers by resource, by
+// mapped address, the owed first copies, items' blocks by address).
 void reset_buffers();
+// Tests and the refdiff: keep the diagnostics or not (none: the build decides).
+void set_diagnostics(std::optional<bool> on) noexcept;
 }  // namespace detail
 
 // readbacks.rs (copyback_readbacks.cpp): readback objects, the buffers the title makes with the readback mark and
@@ -187,8 +213,21 @@ void reset_buffers();
 // written in it are copied behind the submission (copies, record, recorded) and land at the title's address once it
 // has run (land), as the layer's own write; a read lock waits for nothing (locked); at a lock's close title memory
 // differing from what the layer last left there is a CPU write (closing). Every call outside the module is a
-// ReadbacksCalls entry (real ones in copyback_readbacks_win.cpp). The check and the report are diagnostics.
+// ReadbacksCalls entry (real ones in copyback_readbacks_win.cpp). The check, the compares and the report are
+// diagnostics (copyback::diagnostics()).
 namespace readbacks {
+
+// What a read lock found (Readback::reads): every copy landed, a newer copy in the air, a copy in the air and none
+// landed, no copy ever sent.
+inline constexpr usize kFound = 4;
+
+// With the check: title memory's hash at a read with no copy in the air, with the object's seq and sent then (a copy
+// that only compares).
+struct Verify {
+  std::array<u8, 32> hash{};
+  u64 seq = 0;
+  u64 sent = 0;
+};
 
 // A readback object (Rust Readback). Shared: the objects' map, the shadows that copy it, the copies in the air.
 struct Readback {
@@ -218,6 +257,23 @@ struct Readback {
   // either (or unreadable then).
   std::mutex hash_lock;
   std::optional<std::array<u8, 32>> hash;
+
+  // Diagnostics. In the coherent heap (else the write-combined heap): set at its creation.
+  bool coherent = false;
+  // Its copy on the card, once made (the check's compares).
+  std::mutex copy_lock;
+  std::weak_ptr<shadow::Shadow> copy;
+  // Landings; read locks by what they found (kFound); CPU writes found at a lock's close.
+  std::atomic<u64> landings{0};
+  std::array<std::atomic<u64>, kFound> reads{};
+  std::atomic<u64> cpu_writes{0};
+  // The compare asked for at a read and not yet sent; the frame of the last such read, plus one.
+  std::mutex verify_lock;
+  std::optional<Verify> verify;
+  std::atomic<u64> verified{0};
+  // The frame the check last judged a read in, plus one; whether a difference was said.
+  std::atomic<u64> checked{0};
+  std::atomic<bool> said{false};
 };
 
 // The guest-address ranges one list declared written in a card copy (host's Deferred keeps them per list).
@@ -232,11 +288,14 @@ struct Writes {
 class Copy {
  public:
   Copy(std::shared_ptr<Readback> rb, std::shared_ptr<shadow::Shadow> shadow, ID3D12Resource* buffer,
-       std::vector<std::pair<usize, usize>> ranges) noexcept
-      : rb(std::move(rb)), shadow(std::move(shadow)), buffer(buffer), ranges(std::move(ranges)) {}
+       std::vector<std::pair<usize, usize>> ranges, std::optional<Verify> verify = std::nullopt) noexcept
+      : rb(std::move(rb)), shadow(std::move(shadow)), buffer(buffer), ranges(std::move(ranges)), verify(verify) {}
   Copy(Copy&& o) noexcept
-      : rb(std::move(o.rb)), shadow(std::move(o.shadow)), buffer(std::exchange(o.buffer, nullptr)),
-        ranges(std::move(o.ranges)) {}
+      : rb(std::move(o.rb)),
+        shadow(std::move(o.shadow)),
+        buffer(std::exchange(o.buffer, nullptr)),
+        ranges(std::move(o.ranges)),
+        verify(o.verify) {}
   Copy& operator=(Copy&&) = delete;
   Copy(const Copy&) = delete;
   Copy& operator=(const Copy&) = delete;
@@ -250,6 +309,9 @@ class Copy {
   ID3D12Resource* buffer = nullptr;
   // Sorted, joined ranges copied, as offsets in the object.
   std::vector<std::pair<usize, usize>> ranges;
+  // A copy that only compares (the check, diagnostics): title memory's hash at a read, with the object's seq and
+  // sent then.
+  std::optional<Verify> verify;
 };
 
 // A copy recorded behind a submission, sent in `frame`: landed once it has run (land).
@@ -305,11 +367,12 @@ void created(usize start, usize len, bool coherent);
 [[nodiscard]] std::shared_ptr<Readback> of(usize start, usize len);
 // The readback object at `start` is released (or its creation failed): whether one was there.
 bool released(usize start);
-// Its copy on the card is `copy` (diagnostics only: nothing in this build).
-inline void copy_made(Readback&, const std::shared_ptr<shadow::Shadow>&) noexcept {}
+// Its copy on the card is `copy` (shadow's, when it is made): kept for the check's compares (diagnostics).
+void copy_made(Readback& rb, const std::shared_ptr<shadow::Shadow>& copy);
 
 // The ranges of readback objects the lists of `runs` declared written, joined per object, with one read-back
-// buffer per object (used by submission `number`).
+// buffer per object (used by submission `number`); with the check, the compares asked for at reads of objects this
+// submission does not write.
 [[nodiscard]] std::vector<Copy> copies(std::span<const list::HostList* const> runs, u64 number);
 // Records `copies` on `list`, behind what the submission's shaders wrote.
 void record(ID3D12GraphicsCommandList* list, std::span<const Copy> copies);
@@ -326,9 +389,12 @@ void locked(Readback& rb, bool read);
 // tex_unlock is about to run on a lock of `rb`: a CPU write found is counted (shadow's table sends it up).
 void closing(Readback& rb);
 
-// readbacks.rs's counts (EVER).
+// readbacks.rs's counts (EVER; 33-40 are the check's, diagnostics).
 inline constexpr usize kReadbackCounts = 41;
 [[nodiscard]] u64 ever(usize i) noexcept;
+
+// readbacks.rs's frame lines (report, diagnostics), the counts since the last call over `frames` frames.
+void report(f64 frames);
 
 namespace detail {
 // Tests and the refdiff: lets the objects go, by start.
@@ -370,6 +436,11 @@ struct CopiesCalls {
   void (*defer_texture_backs)(const list::HostList& last, std::vector<Back> backs) = nullptr;
   // tracing::warn! (once! says each warning once per process).
   void (*warn)(std::string_view text) = nullptr;
+  // Diagnostics: buffers.rs's judge_read and report, readbacks.rs's report; tracing::debug! (the frame lines).
+  void (*judge_read)(usize address) = nullptr;
+  void (*report_buffers)(f64 frames) = nullptr;
+  void (*report_readbacks)(f64 frames) = nullptr;
+  void (*debug)(std::string_view text) = nullptr;
 };
 [[nodiscard]] const CopiesCalls& copies_calls() noexcept;
 // Replaces the table (null entries: the real ones, defer_texture_backs aside). Tests and the refdiff; save and put
@@ -396,6 +467,28 @@ void ran(std::vector<Back> backs);
 // copyback.rs's counts (EVER: the read Maps' MAP_*; 7-9 are the diagnostics check's).
 inline constexpr usize kMapCounts = 10;
 [[nodiscard]] u64 map_ever(usize i) noexcept;
+
+// The check (copyback.rs `check`, diagnostics: nothing when they are off): the title's CPU reads readback buffers
+// (buffers' judge_read).
+namespace check {
+// The title reads the readback buffer at `address`: the water query step's read of its target.
+void read_buffer(usize address);
+// tex_water_region_map_sample_q(query, ..) begins: the views' count is at query+12 (at most 3 judged), their
+// addresses at +24 and +120, 32 bytes apart; each a region map's readback buffer. `query` is the title's query
+// object, read in place (0: nothing).
+void read_views(usize query);
+// Which water set a sampler reads: the shallow-water composite (tex_water_query_sample_set_a_q), the compressed
+// height fields' ring (tex_water_set_b_sample_cpu).
+enum class WaterSet : u8 { A = 0, B = 1 };
+// A water sampler of the title's CPU reads the targets at `cpus` (one slot's: set B's ring slot it reads, set A's
+// current and previous slots), each a readback buffer; `written` is set B's slot flag (record+0x30 == 1; none for
+// set A). Each call is counted; each target judged, unless the title reads zeros by its own rule.
+void read_water(WaterSet set, std::span<const usize> cpus, std::optional<bool> written);
+}  // namespace check
+
+// The frame lines (copyback.rs `report`, diagnostics; copystat's): copyback.rs's read Maps, buffers', readbacks',
+// then the water samplers', the counts since the last call over `frames` frames.
+void report(f64 frames);
 
 // Sets resource.rs's copyback entries (ResourceHooks copyback_buffers_forget = forget, copyback_mapped = mapped)
 // and shadow's lookup entries of readbacks.rs (LookupHooks readback_of / readback_copy_made / readback_sent_up),

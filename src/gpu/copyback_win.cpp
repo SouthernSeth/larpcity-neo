@@ -48,6 +48,10 @@ CopiesCalls real_copies_calls() noexcept {
     return last.record_behind(record);
   };
   c.warn = [](std::string_view text) { log_text(Level::Warn, "larp_gpu::copyback", text); };
+  c.judge_read = [](usize address) { copyback::judge_read(address); };
+  c.report_buffers = [](f64 frames) { copyback::report_buffers(frames); };
+  c.report_readbacks = [](f64 frames) { readbacks::report(frames); };
+  c.debug = [](std::string_view text) { log_text(Level::Debug, "larp_gpu::copyback", text); };
   return c;
 }
 

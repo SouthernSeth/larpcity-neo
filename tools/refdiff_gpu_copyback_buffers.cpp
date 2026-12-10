@@ -265,6 +265,7 @@ void drop_work(std::vector<cb::Work>& work) {
 
 int gpu_copyback_buffers_run(int argc, char** argv) {
   if (argc < 2 || std::string_view(argv[1]) != "gpu-copyback-buffers") return -1;
+  larp::gpu::copyback::detail::set_diagnostics(false);  // the non-diagnostics code alone, whatever the build
   const u32 n = argc > 2 ? static_cast<u32>(std::strtoul(argv[2], nullptr, 10)) : 30000;
   install();
   std::deque<Flight> flights;
