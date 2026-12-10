@@ -19,7 +19,7 @@ Counts are Rust lines of the release (06c7b857). ~~Struck~~ modules are done in 
 | 9 | ~~nvapi~~ (253) | 253 | - |
 | 10 | ~~output_mode~~ (67) | 67 | - |
 | 11 | ~~tdr~~ (145) | 145 | - |
-| 12 | **cycle of 87**: aftermath (408), ~~allocators~~ (329), askwhy (993), ~~barriers~~ (1661), ~~bufobj~~ (2654), bvh (379), byteviews (162), capture (1707), ~~cardmem~~ (360), cardzones (1305), constcheck (339), copyback (2630), ~~copystat~~ (1703), ~~descriptor~~ (9943), ~~device~~ (420), dlss (1921), dlssfg (2758), draw (7997), ~~fence~~ (424), ~~ffx~~ (438), fillclose (214), ~~finals~~ (1630), formatviews (194), ~~frame~~ (205), ~~framewaits~~ (367), fsr (555), fsrfg (380), halves (189), ~~heapfeed~~ (2166), ~~heaps~~ (466), host (19744), ~~hostmem~~ (470), ~~hudless~~ (324), indirect (1090), ~~list~~ (3543), loopreport (113), made (61), memory (845), ~~mips~~ (2809), mvfg (674), nullviews (441), ~~object~~ (585), ~~overlay~~ (3167), ~~ownedslab~~ (328), ~~pager~~ (1425), passes (700), passrec (2080), pickwatch (182), pieces (1552), ~~pipeline~~ (11390), *pix* (2479), ~~planes~~ (435), ~~poolheap~~ (490), *query* (762), ~~queue~~ (1947), queues (470), ~~reflex~~ (582), ~~regions~~ (2554), ~~resource~~ (4350), rootsize (324), rt (5236), safecopy (368), ~~shader_cache~~ (465), shader_replace (1470), *shadow* (5226), sharpen (505), shows (312), ~~signature~~ (94), skinstat (126), slfg (1962), slotfree (537), sparse (655), ~~staging~~ (294), stall (419), ~~streamed~~ (295), tablefill (488), tableslots (230), ~~texevents~~ (4910), ~~texheap~~ (191), texlevels (332), texture (549), titleviews (279), vmcalls (460), watch (2497), wcdemand (206), wcheap (1565), writers (469) | 140953 | hdr, hud_layout, mfg, nvapi, output_mode, perf_flags, primitive, residency, sampler, submitzones, tdr |
+| 12 | **cycle of 87**: aftermath (408), ~~allocators~~ (329), askwhy (993), ~~barriers~~ (1661), ~~bufobj~~ (2654), bvh (379), byteviews (162), capture (1707), ~~cardmem~~ (360), cardzones (1305), constcheck (339), copyback (2630), *copystat* (1703), ~~descriptor~~ (9943), ~~device~~ (420), dlss (1921), dlssfg (2758), draw (7997), ~~fence~~ (424), ~~ffx~~ (438), fillclose (214), ~~finals~~ (1630), formatviews (194), ~~frame~~ (205), ~~framewaits~~ (367), fsr (555), fsrfg (380), halves (189), ~~heapfeed~~ (2166), ~~heaps~~ (466), host (19744), ~~hostmem~~ (470), ~~hudless~~ (324), indirect (1090), ~~list~~ (3543), loopreport (113), made (61), memory (845), ~~mips~~ (2809), mvfg (674), nullviews (441), ~~object~~ (585), ~~overlay~~ (3167), ~~ownedslab~~ (328), ~~pager~~ (1425), passes (700), passrec (2080), pickwatch (182), pieces (1552), ~~pipeline~~ (11390), *pix* (2479), ~~planes~~ (435), ~~poolheap~~ (490), *query* (762), ~~queue~~ (1947), queues (470), ~~reflex~~ (582), ~~regions~~ (2554), ~~resource~~ (4350), rootsize (324), rt (5236), safecopy (368), ~~shader_cache~~ (465), shader_replace (1470), *shadow* (5226), sharpen (505), shows (312), ~~signature~~ (94), skinstat (126), slfg (1962), slotfree (537), sparse (655), ~~staging~~ (294), stall (419), ~~streamed~~ (295), tablefill (488), tableslots (230), ~~texevents~~ (4910), ~~texheap~~ (191), texlevels (332), texture (549), titleviews (279), vmcalls (460), watch (2497), wcdemand (206), wcheap (1565), writers (469) | 140953 | hdr, hud_layout, mfg, nvapi, output_mode, perf_flags, primitive, residency, sampler, submitzones, tdr |
 | 13 | ~~console~~ (50) | 50 | - |
 | 14 | ~~dof~~ (208) | 208 | - |
 | 15 | ~~dxgi~~ (265) | 265 | console, device, object |
@@ -147,7 +147,7 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
   `heapfeed::fill(shadow, start, len, buffer)` and keeps its buffer objects' uploads in a
   `staging::Staging` of its own; `host.rs` fills `StagingHooks` and `HeapfeedHooks` (`host_copy_send` is
   `copy_send_refs` with `CopyClass::Heap`) and calls `take_for_send`, `send`, `trim_uploads` and `line`.
-  copystat.rs is built only with the `diagnostics` feature: nothing of it is ported.
+  copystat.rs is built only with the `diagnostics` feature (its bullet is below).
 - Next, in this order: the copies of `shadow`, then `draw.rs`
   (7,997: its `State` holds a `stage::Live` and reads tables through `stage::take`, `find`
   and `quick`) and `host.rs` (19,482: `HostList` is what `ListHooks`, `BarriersHooks` and
@@ -163,3 +163,13 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `copystat` (`gpu/copystat.h`, `src/gpu/copystat.cpp`, `copystat_win.cpp`), diagnostics only: the counters
+  since the last line (`C`, `add`, `count`), the ranges copied whole, refreshed and compared, the waits for the
+  card by what ran, the timing run's commands and the bindings of the slowest programs (`where_wanted`,
+  `where_note`), the frame account by thread (`recorded`, `submission_begins`/`_ends`, `present_begins`,
+  `presented`), the title's fence events, and `log` with the other modules' reports in the Rust's order. Built
+  always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); the platform calls, `regions`' counts and log, and
+  each report `log` calls go through `CopystatHooks`. Not ported: the memory line (`log_memory`, behind its
+  hook) and what only it reads (the address-space walk, the textures' kinds, the allocation counting).
+  `refdiff_gpu_copystat_diag` compares them with copystat.rs (its hash maps insertion-ordered, its clock and
+  Windows calls stand-ins).

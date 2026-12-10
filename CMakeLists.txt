@@ -185,6 +185,8 @@ target_sources(larp_gpu PRIVATE src/gpu/output_mode.cpp src/gpu/dof.cpp src/gpu/
   $<$<PLATFORM_ID:Windows>:src/gpu/nvapi_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/ownedslab_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/barriers_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/copystat.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/copystat_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/hudless_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/descriptor_stage_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/texevents_win.cpp>
@@ -616,7 +618,7 @@ if(LARP_TESTS)
   target_link_libraries(larp_unit PRIVATE larp_core larp_pe larp_formats larp_loader larp_game larp_pipeline larp_hle larp_gpu larp_shader Zydis)
   # larp-gpu: the release's small leaves and the modules ported after them.
   target_sources(larp_unit PRIVATE tests/unit/gpu/small_leaves_test.cpp tests/unit/gpu/ownedslab_test.cpp
-    tests/unit/gpu/barriers_test.cpp tests/unit/gpu/hudless_test.cpp
+    tests/unit/gpu/barriers_test.cpp tests/unit/gpu/copystat_diag_test.cpp tests/unit/gpu/hudless_test.cpp
     tests/unit/gpu/descriptor_stage_test.cpp tests/unit/gpu/texevents_test.cpp
     tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/shadow_test.cpp
     tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp
@@ -1572,6 +1574,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # copystat.rs: the counters, the ranges, the waits for the card, the timing run's commands, the frame account,
+  # the fence events and the log (tools/refdiff_gpu_copystat_diag.cpp; refdiff-rs runs copystat.rs without its
+  # memory line, its maps insertion-ordered, its clock and Windows calls stand-ins).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_copystat_diag.cpp)
+  add_test(NAME refdiff_gpu_copystat_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copystat-diag -DARGS=100
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_copystat_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copystat_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)
