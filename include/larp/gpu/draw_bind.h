@@ -17,9 +17,14 @@
 // draw_bind.cpp instantiates it with the layer's modules, and `bind` is what
 // DrawHooks::bind is filled with (draw_win.cpp's install_defaults).
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (watch_picks,
+// What only the Rust's `diagnostics` feature builds (watch_picks,
 // heapfeed::Binding, bvh::walker_bound, nullviews' begin/end/clear/root_made,
-// drawstat, formatviews::both_ways).
+// drawstat's LIST_NONE, CastUse's reads and formatviews::both_ways) is built
+// always and kept when bind_diagnostics() (LARP_DIAGNOSTICS builds, or as the
+// tests set it): bind_by asks it of a second stand-in (`D`, none by default:
+// NoBindDiag), which draw_bind.cpp fills with the layer's modules and, for
+// those not ported yet (pickwatch, descriptor/host.rs's pick keys, heapfeed's
+// Binding, bvh, nullviews, drawstat, formatviews' diagnostics), BindDiagHooks.
 #pragma once
 
 #include <algorithm>
@@ -27,15 +32,182 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "larp/gpu/descriptor.h"
 #include "larp/gpu/draw.h"
 #include "larp/gpu/host_shader.h"
 
 namespace larp::gpu::draw {
+
+// ---- Diagnostics ----
+
+// Whether bind's diagnostics are kept (LARP_DIAGNOSTICS builds, or as the
+// tests set it): what the Rust builds only with its `diagnostics` feature.
+[[nodiscard]] bool bind_diagnostics() noexcept;
+namespace detail {
+// Tests and refdiff: keep them or not (none: LARP_DIAGNOSTICS decides).
+void set_bind_diagnostics(std::optional<bool> on) noexcept;
+}  // namespace detail
+
+// pickwatch.rs's Named (a view as the frame's listing names it: root
+// parameter and dword) and Watch (LARP_WATCH_PICKS parsed: the program, a
+// prefix of its hash; the user data whose value is the byte offset of the
+// table of slot indices in the heap view; the heap view; the byte offsets of
+// the indices in the table; a constant or buffer view and the byte in it of
+// four floats). The shapes of pickwatch::Named and pickwatch::Watch.
+struct PickNamed {
+  u8 slot = 0;
+  u32 dword = 0;
+};
+struct PickWatch {
+  std::string hash;
+  u32 user = 0;
+  PickNamed heap_view{};
+  std::vector<u32> offsets;
+  std::optional<std::pair<PickNamed, u32>> constants;
+};
+// descriptor/host.rs's HostHeap::pick_key: what describe_pick says of a
+// title slot as numbers to tell a change by (the view the host slot was made
+// from, the resource it holds, the view the title's slot holds now, its
+// texture's state). The shape of HostHeap::PickKey.
+struct PickKey {
+  u64 made = 0;
+  usize kept = 0;
+  u64 title = 0;
+  u8 ready = 0;
+  friend constexpr bool operator==(const PickKey&, const PickKey&) = default;
+};
+
+// descriptor/host.rs's drawstat::LIST_NONE: stage binds that read none of
+// their tables through lists (drawstat::kListNone).
+inline constexpr usize kDrawstatListNone = 21;
+
+// What bind's diagnostics ask of modules not ported yet. Null: not there
+// (nothing watched, said or counted).
+struct BindDiagHooks {
+  // pickwatch.rs: wanted() (the switch, if set and it reads as one), peek
+  // (title memory at `at` into `into`; false: not readable), pick_changed,
+  // say_pick and floats.
+  const PickWatch* (*pickwatch_wanted)() = nullptr;
+  bool (*pickwatch_peek)(u64 at, std::span<u8> into) = nullptr;
+  bool (*pickwatch_pick_changed)(u64 table, u32 offset, u32 slot, const PickKey& key) = nullptr;
+  void (*pickwatch_say_pick)(std::string_view program, u64 table, u32 offset, u32 slot,
+                             std::string_view holds) = nullptr;
+  void (*pickwatch_floats)(std::string_view program, u64 table, std::array<f32, 4> values) = nullptr;
+  // descriptor/host.rs's HostHeap::pick_key and describe_pick of title slot
+  // `index` (`handle`: the title's slot). Null: zeros, "".
+  PickKey (*host_heap_pick_key)(const descriptor::host::HostHeap& host, u32 index, std::optional<u64> handle) = nullptr;
+  std::string (*host_heap_describe_pick)(const descriptor::host::HostHeap& host, u32 index,
+                                         std::optional<u64> handle) = nullptr;
+  // heapfeed.rs's Binding::stage(stage, hash) and the end of that Binding
+  // (the program set before it back).
+  void (*heapfeed_binding_stage)(std::string_view stage, std::string_view hash) = nullptr;
+  void (*heapfeed_binding_end)() = nullptr;
+  // bvh.rs's walker_bound(hash).
+  void (*bvh_walker_bound)(std::string_view hash) = nullptr;
+  // nullviews.rs's begin, end(stage, hash), clear and root_made(stage, hash).
+  void (*nullviews_begin)() = nullptr;
+  void (*nullviews_end)(std::string_view stage, std::string_view hash) = nullptr;
+  void (*nullviews_clear)() = nullptr;
+  void (*nullviews_root_made)(std::string_view stage, std::string_view hash) = nullptr;
+  // descriptor/host.rs's drawstat::add(what, n).
+  void (*drawstat_add)(usize what, u64 n) = nullptr;
+  // formatviews.rs's both_ways(name).
+  void (*formatviews_both_ways)(std::string_view name) = nullptr;
+};
+void set_bind_diag_hooks(const BindDiagHooks& hooks) noexcept;
+[[nodiscard]] const BindDiagHooks& bind_diag_hooks() noexcept;
+
+// bind_by's diagnostics when there are none (the default `D`).
+struct NoBindDiag {
+  static bool on() noexcept { return false; }
+  static void cast_use_keep() noexcept {}
+  template <class St, class P>
+  static void watch_picks(const St&, const P&, bool) noexcept {}
+  template <class S>
+  static int fed_stage(bool, const S&) noexcept {
+    return 0;
+  }
+  static void walker_bound(const std::string&) noexcept {}
+  static void nullviews_begin() noexcept {}
+  template <class S>
+  static void nullviews_end(const S&) noexcept {}
+  static void nullviews_clear() noexcept {}
+  template <class S>
+  static void nullviews_root_made(const S&) noexcept {}
+  static void drawstat_add(usize, u64) noexcept {}
+  static bool cast_use_both() noexcept { return false; }
+  static void both_ways(const std::string&) noexcept {}
+};
+
+// With the layer's modules and BindDiagHooks (draw_bind.cpp): what `bind`
+// asks. `on`: bind_diagnostics() when made.
+class BindDiag {
+ public:
+  using Host = const descriptor::host::HostHeap*;
+  // The end of a stage's heapfeed::Binding, when it is dropped.
+  class Fed {
+   public:
+    explicit Fed(bool on) noexcept : on_(on) {}
+    Fed(const Fed&) = delete;
+    Fed& operator=(const Fed&) = delete;
+    ~Fed();
+
+   private:
+    bool on_;
+  };
+
+  BindDiag() noexcept;
+  [[nodiscard]] bool on() const noexcept { return on_; }
+  // CastUse keeps what it reads (its diagnostics) until it is cleared.
+  static void cast_use_keep() noexcept;
+  [[nodiscard]] static bool cast_use_both() noexcept;
+  template <class St, class P>
+  void watch_picks(const St& st, const P& p, bool compute);
+  template <class S>
+  [[nodiscard]] static Fed fed_stage(bool on, const S& stage) {
+    if (on) heapfeed_stage(stage.shader->stage, stage.shader->hash);
+    return Fed(on);
+  }
+  static void walker_bound(std::string_view hash);
+  static void nullviews_begin();
+  template <class S>
+  static void nullviews_end(const S& stage) {
+    nullviews_end_of(stage.shader->stage, stage.shader->hash);
+  }
+  static void nullviews_clear();
+  template <class S>
+  static void nullviews_root_made(const S& stage) {
+    nullviews_root_made_of(stage.shader->stage, stage.shader->hash);
+  }
+  static void drawstat_add(usize what, u64 n);
+  static void both_ways(std::string_view name);
+
+  // watch_picks_by's asks.
+  [[nodiscard]] static const PickWatch* pickwatch_wanted();
+  [[nodiscard]] static std::optional<Host> pick_host(usize heap);
+  [[nodiscard]] static std::optional<u64> heap_handle(usize heap, u32 index);
+  [[nodiscard]] static std::optional<descriptor::View> view(u64 handle);
+  [[nodiscard]] static std::optional<std::pair<u64, u64>> buffer_range(const descriptor::View& view);
+  [[nodiscard]] static std::optional<u32> peek_u32(u64 at);
+  [[nodiscard]] static std::optional<std::array<f32, 4>> peek_floats(u64 at);
+  [[nodiscard]] static PickKey pick_key(Host host, u32 index, std::optional<u64> handle);
+  [[nodiscard]] static bool pick_changed(u64 table, u32 offset, u32 slot, const PickKey& key);
+  [[nodiscard]] static std::string describe_pick(Host host, u32 index, std::optional<u64> handle);
+  static void say_pick(std::string_view program, u64 table, u32 offset, u32 slot, std::string_view holds);
+  static void floats(std::string_view program, u64 table, std::array<f32, 4> values);
+
+ private:
+  static void heapfeed_stage(std::string_view stage, std::string_view hash);
+  static void nullviews_end_of(std::string_view stage, std::string_view hash);
+  static void nullviews_root_made_of(std::string_view stage, std::string_view hash);
+  bool on_;
+};
 
 // emit/shader.rs's root SRVs of the view heap's element strides and of its
 // raw views' shifts.
@@ -66,6 +238,83 @@ inline constexpr u8 kSlotInstances = kSlotRtas;
          root != RootType::ImmediateSampler && root != RootType::ResourceHeap && root != RootType::SamplerHeap;
 }
 
+// draw.rs's State::watch_picks (diagnostics, LARP_WATCH_PICKS): for a stage
+// of `p` that is the watched program, the slots it picks by the indices in its
+// table, each with what the host heap holds there now, and the four floats of
+// its constants. `d`: pickwatch_wanted, pick_host, view, peek_u32,
+// heap_handle, pick_key, pick_changed, describe_pick, say_pick, buffer_range,
+// peek_floats, floats. `st`: heaps, roots_ref, host_word, user_value.
+template <class D, class St, class P>
+void watch_picks_by(D& d, const St& st, const P& p, bool compute) {
+  const PickWatch* w = d.pickwatch_wanted();
+  if (w == nullptr) return;
+  if (st.heaps[0] == 0) return;
+  const usize heap = st.heaps[0];
+  const auto host = d.pick_host(heap);
+  if (!host) return;
+  // The view the listing names `s<slot>+<dword>`.
+  const auto named = [&](const PickNamed& n) -> std::optional<descriptor::View> {
+    const auto& roots = st.roots_ref(compute);
+    if (n.slot >= roots.size()) return std::nullopt;
+    const auto* table = std::get_if<RootTable>(&roots[n.slot]);
+    if (table == nullptr) return std::nullopt;
+    return d.view(table->handle + u64{n.dword} * 4);
+  };
+  for (const auto& stage : p.stages) {
+    const std::string& program = stage.shader->hash;
+    if (!program.starts_with(w->hash)) continue;
+    const auto& t = stage.translated();
+    const auto& users = t.host.user_data;
+    const auto u = std::find_if(users.begin(), users.end(), [&](const auto& v) { return v.index == w->user; });
+    if (u == users.end()) continue;
+    u32 offset = 0;
+    if (root_other(u->root)) {
+      offset = st.host_word(compute, static_cast<u32>(u->root), u->slot, u->dword, nullptr);
+    } else {
+      offset = st.user_value(compute, u->slot, u->root, u->dword);
+    }
+    const std::optional<descriptor::View> heap_view = named(w->heap_view);
+    const auto* placed = heap_view ? std::get_if<descriptor::Placed>(&*heap_view) : nullptr;
+    if (placed == nullptr) continue;
+    const u64 table = (u64{placed->desc[10]} | u64{placed->desc[11]} << 32) + u64{offset};
+    for (const u32 at : w->offsets) {
+      const std::optional<u32> slot = d.peek_u32(table + u64{at});
+      if (!slot) continue;
+      const std::optional<u64> handle = d.heap_handle(heap, *slot);
+      const PickKey key = d.pick_key(*host, *slot, handle);
+      if (d.pick_changed(table, at, *slot, key)) {
+        const std::string holds = d.describe_pick(*host, *slot, handle);
+        d.say_pick(program, table, at, *slot, holds);
+      }
+    }
+    // The floats' view: constants, or a buffer view (the glass reads them
+    // from the first record of a buffer view of its draw).
+    std::optional<u64> floats_at;
+    if (w->constants) {
+      const auto& [view, byte] = *w->constants;
+      if (const std::optional<descriptor::View> v = named(view)) {
+        std::optional<u64> address;
+        if (const auto* constant = std::get_if<descriptor::Constant>(&*v)) {
+          address = constant->address;
+        } else if (const auto range = d.buffer_range(*v)) {
+          address = range->first;
+        }
+        if (address) floats_at = *address + u64{byte};
+      }
+    }
+    if (floats_at) {
+      if (const std::optional<std::array<f32, 4>> values = d.peek_floats(*floats_at)) {
+        d.floats(program, table, *values);
+      }
+    }
+  }
+}
+
+template <class St, class P>
+void BindDiag::watch_picks(const St& st, const P& p, bool compute) {
+  watch_picks_by(*this, st, p, compute);
+}
+
 // State::bind_root_if_changed's root and the pipeline by their host object.
 // `a`: memo_scope, pass_state_left, draws_by_pipeline, mark, pipeline_name,
 // id, cast_use_clear, heap_host, keep, descriptor_heaps, root_signature,
@@ -76,9 +325,13 @@ inline constexpr u8 kSlotInstances = kSlotRtas;
 // once_positions, rt_counters, once_unset_write, root_uav. `st`: heaps,
 // host_heaps, host_roots, host_pipeline, targets_key, scratch, sent,
 // set_again, targets_name, bind_root_if_changed, memory_ready, host_word,
-// user_value, structure_view_address, roots_ref, upload_view.
-template <class A, class St, class P>
-[[nodiscard]] bool bind_by(A& a, St& st, const HostList* list, const P& p, bool compute) {
+// user_value, structure_view_address, roots_ref, upload_view. `d`: the
+// diagnostics (kept when d.on()): cast_use_keep, watch_picks, fed_stage,
+// walker_bound, nullviews_begin, drawstat_add, nullviews_end,
+// nullviews_clear, nullviews_root_made, cast_use_both, both_ways.
+template <class A, class St, class P, class D = NoBindDiag>
+[[nodiscard]] bool bind_by(A& a, St& st, const HostList* list, const P& p, bool compute, D&& d = D{}) {
+  const bool diag = d.on();
   // Thread-local weak shadow lookups scoped to this list while it binds.
   [[maybe_unused]] auto memo = a.memo_scope(list);
   // The pass that gave a depth plane what shaders wrote to its twin left
@@ -90,6 +343,10 @@ template <class A, class St, class P>
     a.mark(list, st.targets_key | 2, [&] { return st.targets_name(); });
   }
   a.cast_use_clear();
+  if (diag) {
+    d.cast_use_keep();
+    d.watch_picks(st, p, compute);
+  }
   // Heaps first: a root signature with directly indexed heaps must be set
   // after them.
   if (st.host_heaps != st.heaps) {
@@ -126,6 +383,10 @@ template <class A, class St, class P>
     const auto& t = stage.translated();
     const auto& plan = stage.plan;
     const std::string& hash = stage.shader->hash;
+    // Diagnostics, with the fed heap's check: what the stage's roots and
+    // tables ask of the fed heap is this program's.
+    [[maybe_unused]] const auto fed = d.fed_stage(diag, stage);
+    if (diag && (plan.memory || plan.structures)) d.walker_bound(hash);
     if (stage.walks_listed) a.walks_bound(hash);
     // Structures it picks from the view heap: kept for the list, or the
     // dispatch is dropped before the host side is ready.
@@ -134,6 +395,7 @@ template <class A, class St, class P>
     // structure walks the console's structures, which nothing builds.
     if (plan.memory && !plan.structures) a.walks_unbuilt(hash);
     a.set_stores(t.stores);
+    if (diag) d.nullviews_begin();
     // A stage that reads a view descriptor through a table reads its view
     // tables through lists (t<kSlotTables>).
     std::vector<std::pair<u8, u32>> made = std::move(st.scratch.made);
@@ -147,8 +409,10 @@ template <class A, class St, class P>
         made.emplace_back(u8{0}, ~u32{0});
       }
     } else {
+      if (diag && !plan.table_used.empty()) d.drawstat_add(kDrawstatListNone, 1);
       a.sampler_tables(st, list, plan.table_used, compute);
     }
+    if (diag) d.nullviews_end(stage);
     a.set_stores(true);
     if (std::any_of(made.begin(), made.end(), [](const std::pair<u8, u32>& m) { return m.second == ~u32{0}; })) {
       a.once_lists();
@@ -261,9 +525,11 @@ template <class A, class St, class P>
         const u64 address = view->address;
         const u64 size = view->size;
         if (srv) {
+          if (diag) d.nullviews_clear();
           // The shader adds the bytes a raw view begins early by.
           const std::optional<u64> gpu = a.root_srv(st, list, address, size, plan.is_biased(slot));
           if (!a.root_srv_at(st, list, gpu, param, compute)) return false;
+          if (diag) d.nullviews_root_made(stage);
           continue;
         }
         // A constant buffer view inside a block the list handed out: the
@@ -313,9 +579,12 @@ template <class A, class St, class P>
         if (const auto* view = std::get_if<RootView>(&roots[slot])) address = view->address;
       }
       if (!address) a.once_unset_write(slot);
+      if (diag) d.nullviews_clear();
       if (!a.root_uav(st, list, address, param, compute, writes)) return false;
+      if (diag) d.nullviews_root_made(stage);
     }
   }
+  if (diag && d.cast_use_both()) d.both_ways(p.name);
   return true;
 }
 

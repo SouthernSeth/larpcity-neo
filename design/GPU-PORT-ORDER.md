@@ -163,3 +163,9 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `draw`'s bind diagnostics (`gpu/draw_bind.h`, `src/gpu/draw_bind.cpp`): what `State::bind` builds with
+  the `diagnostics` feature (`watch_picks`, `heapfeed::Binding`, `bvh::walker_bound`, `nullviews`' begin,
+  end, clear and root_made, drawstat's `LIST_NONE`, `CastUse`'s reads and `formatviews::both_ways`). Built
+  always and kept when `bind_diagnostics()` (`LARP_DIAGNOSTICS`): `bind_by` asks them of a second stand-in
+  (`BindDiag`), and what they ask of modules not ported yet goes through `BindDiagHooks`.
+  `refdiff_gpu_draw_bind_diag` compares them with draw.rs's `State::bind` and `watch_picks`.

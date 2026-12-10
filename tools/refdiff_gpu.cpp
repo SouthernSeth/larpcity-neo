@@ -1739,6 +1739,8 @@ int gpu_draw_heap_run(int argc, char** argv);
 int gpu_draw_roots_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_bind.cpp: draw.rs's State::bind; -1 where the mode is not its.
 int gpu_draw_bind_run(int argc, char** argv);
+// tools/refdiff_gpu_draw_bind_diag.cpp: draw.rs's State::bind with its diagnostics; -1 where the mode is not its.
+int gpu_draw_bind_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_dispatch.cpp: draw.rs's State::dispatch and dispatch_mesh; -1 where the mode is not its.
 int gpu_draw_dispatch_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_draw.cpp: draw.rs's State::draw and draw_indexed; -1 where the mode is not its.
@@ -1839,6 +1841,7 @@ int gpu_run(int argc, char** argv) {
   if (const int heap7 = gpu_draw_heap_run(argc, argv); heap7 >= 0) return heap7;
   if (const int roots8 = gpu_draw_roots_run(argc, argv); roots8 >= 0) return roots8;
   if (const int bind8 = gpu_draw_bind_run(argc, argv); bind8 >= 0) return bind8;
+  if (const int bind8d = gpu_draw_bind_diag_run(argc, argv); bind8d >= 0) return bind8d;
   if (const int disp8 = gpu_draw_dispatch_run(argc, argv); disp8 >= 0) return disp8;
   if (const int draw9 = gpu_draw_draw_run(argc, argv); draw9 >= 0) return draw9;
   if (const int rects9 = gpu_draw_rects_run(argc, argv); rects9 >= 0) return rects9;

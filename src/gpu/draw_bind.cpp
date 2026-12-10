@@ -2,8 +2,11 @@
 // draw_bind.h.
 #include "larp/gpu/draw_bind.h"
 
+#include <array>
+#include <atomic>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -157,11 +160,117 @@ struct BindReal {
   }
 };
 
+std::atomic<int> g_forced{-1};
+BindDiagHooks g_diag_hooks;
+
 }  // namespace
+
+bool bind_diagnostics() noexcept {
+  const int forced = g_forced.load(std::memory_order_relaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
+
+void detail::set_bind_diagnostics(std::optional<bool> on) noexcept {
+  g_forced.store(on ? (*on ? 1 : 0) : -1, std::memory_order_relaxed);
+}
+
+void set_bind_diag_hooks(const BindDiagHooks& hooks) noexcept { g_diag_hooks = hooks; }
+const BindDiagHooks& bind_diag_hooks() noexcept { return g_diag_hooks; }
+
+// ---- BindDiag ----
+
+BindDiag::Fed::~Fed() {
+  if (!on_) return;
+  if (const auto f = g_diag_hooks.heapfeed_binding_end) f();
+}
+
+BindDiag::BindDiag() noexcept : on_(bind_diagnostics()) {}
+
+void BindDiag::cast_use_keep() noexcept { cast_use().keep = true; }
+bool BindDiag::cast_use_both() noexcept { return cast_use().both; }
+
+void BindDiag::heapfeed_stage(std::string_view stage, std::string_view hash) {
+  if (const auto f = g_diag_hooks.heapfeed_binding_stage) f(stage, hash);
+}
+void BindDiag::walker_bound(std::string_view hash) {
+  if (const auto f = g_diag_hooks.bvh_walker_bound) f(hash);
+}
+void BindDiag::nullviews_begin() {
+  if (const auto f = g_diag_hooks.nullviews_begin) f();
+}
+void BindDiag::nullviews_end_of(std::string_view stage, std::string_view hash) {
+  if (const auto f = g_diag_hooks.nullviews_end) f(stage, hash);
+}
+void BindDiag::nullviews_clear() {
+  if (const auto f = g_diag_hooks.nullviews_clear) f();
+}
+void BindDiag::nullviews_root_made_of(std::string_view stage, std::string_view hash) {
+  if (const auto f = g_diag_hooks.nullviews_root_made) f(stage, hash);
+}
+void BindDiag::drawstat_add(usize what, u64 n) {
+  if (const auto f = g_diag_hooks.drawstat_add) f(what, n);
+}
+void BindDiag::both_ways(std::string_view name) {
+  if (const auto f = g_diag_hooks.formatviews_both_ways) f(name);
+}
+
+const PickWatch* BindDiag::pickwatch_wanted() {
+  return g_diag_hooks.pickwatch_wanted != nullptr ? g_diag_hooks.pickwatch_wanted() : nullptr;
+}
+std::optional<BindDiag::Host> BindDiag::pick_host(usize heap) {
+  const Host host = descriptor::host_heap(descriptor::heap_of(reinterpret_cast<object::This>(heap)));
+  if (host == nullptr) return std::nullopt;
+  return host;
+}
+std::optional<u64> BindDiag::heap_handle(usize heap, u32 index) {
+  return descriptor::handle_of(descriptor::heap_of(reinterpret_cast<object::This>(heap)), index);
+}
+std::optional<descriptor::View> BindDiag::view(u64 handle) { return descriptor::view(handle); }
+std::optional<std::pair<u64, u64>> BindDiag::buffer_range(const descriptor::View& view) {
+  return descriptor::host::buffer_range(view);
+}
+
+namespace {
+// pickwatch.rs's peek: a value of title memory at `at`, if it is readable.
+template <class T>
+std::optional<T> peek(u64 at) {
+  if (at == 0) return std::nullopt;
+  const auto f = g_diag_hooks.pickwatch_peek;
+  if (f == nullptr) return std::nullopt;
+  T v{};
+  if (!f(at, std::span<u8>(reinterpret_cast<u8*>(&v), sizeof(T)))) return std::nullopt;
+  return v;
+}
+}  // namespace
+
+std::optional<u32> BindDiag::peek_u32(u64 at) { return peek<u32>(at); }
+std::optional<std::array<f32, 4>> BindDiag::peek_floats(u64 at) { return peek<std::array<f32, 4>>(at); }
+PickKey BindDiag::pick_key(Host host, u32 index, std::optional<u64> handle) {
+  return g_diag_hooks.host_heap_pick_key != nullptr ? g_diag_hooks.host_heap_pick_key(*host, index, handle) : PickKey{};
+}
+bool BindDiag::pick_changed(u64 table, u32 offset, u32 slot, const PickKey& key) {
+  return g_diag_hooks.pickwatch_pick_changed != nullptr &&
+         g_diag_hooks.pickwatch_pick_changed(table, offset, slot, key);
+}
+std::string BindDiag::describe_pick(Host host, u32 index, std::optional<u64> handle) {
+  return g_diag_hooks.host_heap_describe_pick != nullptr ? g_diag_hooks.host_heap_describe_pick(*host, index, handle)
+                                                         : std::string();
+}
+void BindDiag::say_pick(std::string_view program, u64 table, u32 offset, u32 slot, std::string_view holds) {
+  if (const auto f = g_diag_hooks.pickwatch_say_pick) f(program, table, offset, slot, holds);
+}
+void BindDiag::floats(std::string_view program, u64 table, std::array<f32, 4> values) {
+  if (const auto f = g_diag_hooks.pickwatch_floats) f(program, table, values);
+}
 
 bool bind(State& state, const HostList* list, const pipeline::HostPipeline& p, bool compute) {
   BindReal a;
-  return bind_by(a, state, list, p, compute);
+  BindDiag d;
+  return bind_by(a, state, list, p, compute, d);
 }
 
 }  // namespace larp::gpu::draw

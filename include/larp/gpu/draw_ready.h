@@ -38,15 +38,34 @@ using descriptor::View;
 // views move to unordered access (draw.rs's CAST_USE, this thread's).
 struct CastUse {
   std::vector<usize> written;
+  // Diagnostics, from cast_use_keep (draw_bind.h's BindDiag) to the next
+  // clear: those read through such a view (the Rust's `read`), and whether
+  // one is both (counted, formatviews::both_ways).
+  bool keep = false;
+  std::vector<usize> reads;
+  bool both = false;
 
-  void clear() noexcept { written.clear(); }
+  void clear() noexcept {
+    written.clear();
+    keep = false;
+    reads.clear();
+    both = false;
+  }
   // The command reads `texture` through a view in another format: whether
   // it moved it to unordered access already.
-  [[nodiscard]] bool read(usize texture) const noexcept {
-    return std::find(written.begin(), written.end(), texture) != written.end();
+  [[nodiscard]] bool read(usize texture) {
+    const bool was_written = std::find(written.begin(), written.end(), texture) != written.end();
+    if (keep) {
+      reads.push_back(texture);
+      both |= was_written;
+    }
+    return was_written;
   }
   // The command moves `texture` to unordered access.
-  void wrote(usize texture) { written.push_back(texture); }
+  void wrote(usize texture) {
+    written.push_back(texture);
+    if (keep && !reads.empty() && std::find(reads.begin(), reads.end(), texture) != reads.end()) both = true;
+  }
 };
 [[nodiscard]] CastUse& cast_use() noexcept;
 
