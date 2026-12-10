@@ -156,7 +156,8 @@ larp_library(larp_gpu
   $<$<PLATFORM_ID:Windows>:src/gpu/heaps_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/residency_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/perf_flags_win.cpp>
-  src/gpu/pix.cpp
+  src/gpu/pix.cpp src/gpu/pix_wire.cpp
+  $<$<PLATFORM_ID:Windows>:src/gpu/pix_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/queue_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/list_win.cpp>
   src/gpu/query.cpp
@@ -705,6 +706,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/pager_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/poolheap_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/heapfeed_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/pix_test.cpp)
   # apps/larp title hooks (no GPU layer behind them here: apps/larp/layer.h).
   target_sources(larp_unit PRIVATE tests/unit/app/hooks_test.cpp apps/larp/hooks.cpp apps/larp/pieces.cpp apps/larp/copyback.cpp)
   # `larp inspect` on made images.
@@ -1572,6 +1574,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # pix/: the PIX markers' wire formats, the format strings of PIX3 blobs, a host queue's open events
+  # (tools/refdiff_gpu_pix.cpp; refdiff-rs runs pix/ as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_pix.cpp)
+  add_test(NAME refdiff_gpu_pix COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-pix -DARGS=3000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_pix_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_pix_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)
