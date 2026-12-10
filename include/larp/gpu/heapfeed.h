@@ -24,11 +24,30 @@
 // no lock held, since every submission takes the lock, and the range it was
 // made for is worked out again under the lock before it is cut.
 //
-// Not ported: what only the release's `diagnostics` feature builds (the
-// check of LARP_HEAP_CHECK=1 with its model, its reads and the ranges it
-// follows, and its report). host.rs, the fed copy of shadow.rs,
-// titleviews.rs, safecopy.rs and cardzones.rs are reached through
-// HeapfeedHooks until they are ported.
+// Diagnostics builds, LARP_HEAP_CHECK=1: the feed keeps a model in the PC's
+// memory of every byte it queued, the first fill's included, and at each
+// flip (flipped) compares title memory with it over the heap's range but the
+// transient pool (transient_pool), whose pages of contexts still recording
+// differ rightly. A difference is a CPU write no announcement carried; one in
+// the card's own ranges is a CPU write where the design has the CPU write
+// nothing. And at each list's submission (Reads) it compares title memory
+// with the model over the ranges of the heap the list's binds read, the
+// transient pool's included: a difference there is bytes a list is sent to
+// read that had not gone up as they are. Each differing range is said with
+// the list's host queue, whether it is a released part, how many frame-heap
+// flips lie between the recording of its binds and its submission, the
+// program whose bind asked and the runs of differing bytes in it; and it is
+// followed to the announcements that cover its runs afterwards, for
+// kFollowFlips flips. The release's `diagnostics` feature builds these; here
+// they are built always and kept when diagnostics() (LARP_DIAGNOSTICS
+// builds, or as the tests set it), their code in heapfeed_diag.cpp.
+//
+// host.rs, the fed copy of shadow.rs, titleviews.rs, safecopy.rs,
+// cardzones.rs and, for the check, passrec.rs are reached through
+// HeapfeedHooks until they are ported. Of the check's callers outside the
+// feed, queue's release_held holds Released; the others (draw's State::bind
+// for Binding, the fed copy's Shadow::refresh and host.rs's host lists for
+// Reads, Host::submit for Submitting, copystat's report) are not ported yet.
 #pragma once
 
 #include <array>
@@ -36,6 +55,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -82,7 +102,7 @@ void refused(u64 start, u64 len, std::string_view why);
 void beside(u64 start, u64 len);
 
 // A named part of the heap's title memory, [from, to), for the check's
-// report (regions).
+// report (regions). Its name lives for the run.
 struct Region {
   const char* name = "";
   usize from = 0;
@@ -159,11 +179,15 @@ void layer_wrote(usize at, usize len);
 // title's frame heaps 4 and 5) is now `ranges`: what an announcement holds
 // there is refused. The hooks tell it at each frame flip.
 void cards_own(std::span<const std::pair<usize, usize>> ranges);
-// The heap's named parts are now `named`: for the check's report alone,
-// which this build has none of.
-void regions(std::span<const Region> named) noexcept;
-// The title's frame heaps flipped: for the check alone.
-void flipped() noexcept;
+// The heap's named parts are now `named` (the title's frame heaps' buffers
+// and pools, as the hooks know them): the check reports the bytes that
+// differ by them. The hooks tell it at each frame flip.
+void regions(std::span<const Region> named);
+// The title's frame heaps flipped (after the flip's own written calls): with
+// the check, title memory is compared with what went up, the flip is
+// counted, and the differing ranges of lists' reads that are followed far
+// enough are settled.
+void flipped();
 
 // For the frame line, when the heap is fed: per frame, the copies queued
 // and their megabytes by Event, the ranges refused and dropped, and the
@@ -197,6 +221,10 @@ struct HeapfeedHooks {
   void (*host_copy_send)(u64 number, ID3D12Resource* to, std::span<const Queued> copies) = nullptr;
   // host::retire: takes the reference (null: let go at once).
   void (*host_retire)(ID3D12Resource* buffer) = nullptr;
+  // Diagnostics: frame::current (null: frame::current itself), and
+  // passrec::flip, told at each flip (null: nothing).
+  u64 (*frame_current)() = nullptr;
+  void (*passrec_flip)() = nullptr;
 };
 void set_heapfeed_hooks(const HeapfeedHooks& hooks) noexcept;
 [[nodiscard]] HeapfeedHooks heapfeed_hooks() noexcept;
@@ -207,7 +235,187 @@ void set_heapfeed_hooks(const HeapfeedHooks& hooks) noexcept;
 // heapfeed_layer_wrote.
 void install();
 
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+// LARP_HEAP_CHECK=1 (read once), with diagnostics(): the check of what went
+// up against title memory, at each flip and at each list's submission.
+[[nodiscard]] bool check_on() noexcept;
+
+// The announcement in words, for the check's lines.
+[[nodiscard]] std::string_view words(Event event) noexcept;
+
+// A program whose bind asked for a range: its stage (a name that lives for
+// the run) and the first 8 bytes of its hash, as other lines print programs.
+struct Program {
+  std::string_view stage;
+  u64 hash = 0;
+  bool operator==(const Program&) const = default;
+};
+
+// With the check, while a stage of a draw or dispatch is bound (draw's
+// State::bind): the asks of the fed heap this thread makes meanwhile are
+// that stage's program's. Nothing without the check.
+class [[nodiscard]] Binding {
+ public:
+  // The stage `stage` of the program whose hash is `hash` (as logged).
+  static Binding stage(std::string_view stage, std::string_view hash);
+  Binding(const Binding&) = delete;
+  Binding& operator=(const Binding&) = delete;
+  ~Binding();
+
+ private:
+  Binding(bool set, std::optional<Program> before) noexcept : set_(set), before_(before) {}
+  bool set_ = false;
+  std::optional<Program> before_;
+};
+
+// With the check, while Host::submit prepares a submission on this thread:
+// the host queue its lists go to (queues.rs).
+class [[nodiscard]] Submitting {
+ public:
+  static Submitting to(usize queue);
+  Submitting(const Submitting&) = delete;
+  Submitting& operator=(const Submitting&) = delete;
+  ~Submitting();
+
+ private:
+  explicit Submitting(std::optional<usize> before) noexcept : before_(before) {}
+  std::optional<usize> before_;
+};
+
+// With the check, while a part a queue held behind a wait is submitted
+// (queue's release_held): its lists are such a part.
+class [[nodiscard]] Released {
+ public:
+  static Released part();
+  Released(const Released&) = delete;
+  Released& operator=(const Released&) = delete;
+  ~Released();
+
+ private:
+  explicit Released(std::optional<bool> before) noexcept : before_(before) {}
+  std::optional<bool> before_;
+};
+
+// askwhy.rs's Ask as the check reads it (askwhy is not ported): who asked,
+// in words (who_words); whether the ask is of what the card writes or of a
+// whole copy (its Who is RootUav, TableUav, CopyDest, HeapViews or RtWhole);
+// and the bytes the title's call declares (declared).
+struct Asked {
+  std::string_view who;
+  bool card_writes_or_whole = false;
+  std::optional<u64> declared;
+};
+
+// With the check: the ranges of the fed heap a list's binds read (each ask of
+// the fed heap's copy, Shadow::refresh), each once, compared with the model
+// at the list's submission (check). Left out: asks that declare no size, asks
+// of what the card writes (unordered views, a copy's destination), asks
+// spanning a whole copy, and asks of more than kWidest bytes (a view of a
+// pool, a frame heap or the heap itself that its stage reads a part of by an
+// index: most of it is other lists' memory, some still being written), each
+// counted. A range asked for twice in a list is its first asker's.
+class Reads {
+ public:
+  // A bind asks for `len` bytes at title address `address` of the fed heap
+  // (cut to the heap's end), by `ask`, for the program this thread binds
+  // (Binding).
+  void note(u64 address, u64 len, const Asked& ask);
+  // At the list's submission, before the copies queued are sent: each
+  // range's bytes in title memory against the model, the submission as this
+  // thread prepares it (Submitting, Released).
+  void check();
+  // At the list's reset.
+  void reuse();
+  // The ranges noted (for the tests).
+  [[nodiscard]] usize noted() const noexcept { return ranges_.size(); }
+
+  // The first address, the bytes, and who asked.
+  struct Noted {
+    u64 address = 0;
+    u64 len = 0;
+    std::string_view who;
+    std::optional<Program> program;
+  };
+
+ private:
+  struct PairHash {
+    usize operator()(const std::pair<u64, u64>& p) const noexcept {
+      return static_cast<usize>((p.first * 0x9e37'79b9'7f4a'7c15ull) ^ (p.second + (p.first >> 17)));
+    }
+  };
+  std::vector<Noted> ranges_;
+  std::unordered_set<std::pair<u64, u64>, PairHash> seen_;
+  // The flips when the first range was noted: the frame the list's binds
+  // were recorded in.
+  u64 recorded_ = 0;
+};
+
+// The diagnostics report's lines of the check, per frame.
+void report(f64 frames);
+
 namespace detail {
+
+// The reads' counts: ranges compared and their bytes; ranges that differed,
+// their differing bytes, and of the ranges those in the transient pool; asks
+// left out for no size, for their kind; ranges cut for the card's own memory;
+// ranges that could not be read; asks left out for their width.
+inline constexpr usize kReadsRanges = 0;
+inline constexpr usize kReadsBytes = 1;
+inline constexpr usize kReadsDiffer = 2;
+inline constexpr usize kReadsDifferBytes = 3;
+inline constexpr usize kReadsDifferTransient = 4;
+inline constexpr usize kReadsNoSize = 5;
+inline constexpr usize kReadsKind = 6;
+inline constexpr usize kReadsOwn = 7;
+inline constexpr usize kReadsUnread = 8;
+inline constexpr usize kReadsWide = 9;
+// The bytes of the widest ask compared.
+inline constexpr u64 kWidest = u64{1} << 20;
+// The differing ranges said in full between two reports, at most: this many
+// for each part of the heap, none of them said before.
+inline constexpr u32 kSaidMost = 8;
+// And in a whole run, at most.
+inline constexpr usize kSaidInAll = 1024;
+// The readers the report names, the most differing ranges first.
+inline constexpr usize kReadersSaid = 16;
+// Differing bytes less than this far apart are one run.
+inline constexpr usize kRunGap = 16;
+// The runs of a differing range said and followed, at most: its first.
+inline constexpr usize kRuns = 8;
+// The bytes of title memory kept from a run's start at the submission.
+inline constexpr usize kSample = 16;
+// The flips after a submission over which its differing ranges are
+// followed.
+inline constexpr u64 kFollowFlips = 3;
+// The differing ranges followed at once, at most; more are counted.
+inline constexpr usize kFollowMost = 4096;
+
+// `program` in words, as the check's lines say it.
+[[nodiscard]] std::string program_words(std::optional<Program> program);
+// Binding::stage's hash: its first 16 characters as a hexadecimal number
+// (Rust's u64::from_str_radix, a leading '+' allowed), 0 where they are not.
+[[nodiscard]] u64 hash_prefix(std::string_view hash) noexcept;
+// The flips since the check began (flipped).
+[[nodiscard]] u64 flips() noexcept;
+// The reads' counts since the last report, not taken.
+[[nodiscard]] std::array<u64, 10> reads() noexcept;
+// The check's counts at the flips since the last report, not taken: flips
+// checked, bytes that differed, the 4 KiB pages they lay in, and of the
+// bytes those in the card's own ranges.
+[[nodiscard]] std::array<u64, 4> checked() noexcept;
+// The differing ranges being followed.
+[[nodiscard]] usize followed() noexcept;
+// The readers of differing ranges tallied since the last report.
+[[nodiscard]] usize readers() noexcept;
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), the check or not (none: LARP_HEAP_CHECK decides), and where the
+// lines go (null: the log, at the Rust's levels).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_heap_check(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
 
 inline constexpr usize kCounts = 2 * kEvents + 6;
 inline constexpr usize kRefused = 2 * kEvents;
@@ -273,7 +481,8 @@ struct OutsidePieces {
 // Upload buffers made for the feed since the start: arenas, buffers of
 // their own; and their bytes.
 [[nodiscard]] std::array<u64, 4> uploads() noexcept;
-// For the tests: the feed as at the start (what it holds is let go).
+// For the tests: the feed as at the start (what it holds is let go), the
+// check's counts and what it follows included.
 void reset();
 
 }  // namespace detail

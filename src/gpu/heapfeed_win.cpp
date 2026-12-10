@@ -15,6 +15,8 @@
 #include "larp/gpu/list.h"
 #include "larp/gpu/queue.h"
 
+#include "heapfeed_diag.h"
+
 namespace larp::gpu::heapfeed {
 namespace {
 
@@ -74,6 +76,11 @@ struct Feed {
   // The ranges the card alone writes, [from, to), sorted and apart
   // (cards_own).
   std::vector<Range> cards_own;
+  // The heap's named parts (regions), for the check's report.
+  std::vector<Region> regions;
+  // With the check (check_on): the heap's bytes as the feed queued them,
+  // from the heap's start.
+  std::optional<std::vector<u8>> model;
 
   void push_queued(Kept buffer, u64 offset, std::optional<usize> arena, u64 at, u64 len);
   std::expected<void, Want> queue(usize start, usize from, usize to, std::optional<Made>& made);
@@ -156,6 +163,15 @@ std::expected<void, Want> Feed::queue(usize start, usize from, usize to, std::op
   const u64 len = to - from;
   auto piece = staging.cut_from(len, made);
   if (!piece) return std::unexpected(piece.error());
+  // With the check: taken into the model, and from there into the upload
+  // memory (write-combined: not read back).
+  if (model) {
+    u8* const beside = model->data() + (from - start);
+    take(from, beside, to - from);
+    std::memcpy(piece->data, beside, to - from);
+    push_queued(std::move(piece->buffer), piece->offset, piece->arena, from - start, len);
+    return {};
+  }
   take(from, piece->data, to - from);
   push_queued(std::move(piece->buffer), piece->offset, piece->arena, from - start, len);
   return {};
@@ -277,7 +293,9 @@ bool fill(const Shadow& shadow, u64 start64, u64 len, ID3D12Resource* buffer) {
       upload.reset();
       return false;
     }
+    if (check_on()) feed.model.emplace(end - start, u8{0});
     if (const auto queued_all = feed.queue(start, start, end, upload); !queued_all) {
+      feed.model.reset();
       guard.unlock();
       upload.reset();
       upload = queued_all.error().make();
@@ -285,6 +303,10 @@ bool fill(const Shadow& shadow, u64 start64, u64 len, ID3D12Resource* buffer) {
       no_upload_memory();
       return false;
     }
+    if (check_on())
+      diag::emit(Level::Debug,
+                 "the fed graphics heap's check (LARP_HEAP_CHECK=1): title memory against what went up, at each flip "
+                 "and at each list's submission over the ranges its binds read");
     feed.heap = Heap{start, end, shadow, Kept(buffer)};
     // (Before the range: a caller that finds the range finds the copy.)
     if (g_fed.load(std::memory_order_acquire) == nullptr) g_fed.store(new Fed{shadow, Kept(buffer)}, std::memory_order_release);
@@ -292,11 +314,12 @@ bool fill(const Shadow& shadow, u64 start64, u64 len, ID3D12Resource* buffer) {
     g_range[1].store(end, std::memory_order_release);
     guard.unlock();
     upload.reset();
-    log_text(Level::Info, kModule,
-             std::format("the title's graphics heap {:#x}+{:#x}: one buffer in the card's memory, fed from title memory at "
-                         "the title's announcements through the copy queue; nothing compared, nothing fetched back, no "
-                         "guards",
-                         start, len));
+    diag::emit(
+        Level::Info,
+        std::format("the title's graphics heap {:#x}+{:#x}: one buffer in the card's memory, fed from title memory at "
+                    "the title's announcements through the copy queue; nothing compared, nothing fetched back, no "
+                    "guards",
+                    start, len));
     return true;
   }
 }
@@ -369,6 +392,8 @@ void written(usize address, usize len, Event event) {
           kept += b - a;
           count(2 * e, 1);
           count(2 * e + 1, b - a);
+          // With the check: the differing runs this covers are stated.
+          if (feed.model) diag::stated(a, b, event, *feed.model, start);
         } else {
           wanted.emplace(queued_one.error(), a);
           break;
@@ -412,9 +437,15 @@ void cards_own(std::span<const std::pair<usize, usize>> ranges) {
   g_feed.cards_own = std::move(own);
 }
 
-void regions(std::span<const Region>) noexcept {}
-
-void flipped() noexcept {}
+void regions(std::span<const Region> named) {
+  if (!check_on()) return;
+  const std::lock_guard guard(g_feed_mu);
+  std::vector<Region>& kept = g_feed.regions;
+  const bool same = kept.size() == named.size() &&
+                    std::equal(kept.begin(), kept.end(), named.begin(),
+                               [](const Region& a, const Region& b) { return a.from == b.from && a.to == b.to; });
+  if (!same) kept.assign(named.begin(), named.end());
+}
 
 void line(f64 frames) {
   std::array<u64, kCounts> c;
@@ -438,6 +469,34 @@ void send(u64 number) {
   for (Queued& q : copies)
     if (!q.arena && g_hooks.host_retire != nullptr) g_hooks.host_retire(q.buffer.release());
 }
+
+namespace diag {
+
+bool with_model(const std::function<void(const FeedView&)>& f) {
+  const std::lock_guard guard(g_feed_mu);
+  const Feed& feed = g_feed;
+  if (!feed.heap || !feed.model) return false;
+  f(FeedView{feed.heap->start, feed.heap->end, *feed.model, feed.cards_own, feed.regions});
+  return true;
+}
+
+void locked(const std::function<void()>& f) {
+  const std::lock_guard guard(g_feed_mu);
+  f();
+}
+
+bool read(usize at, u8* into, usize n) {
+  const u8* const from = reinterpret_cast<const u8*>(at);
+  if (g_hooks.safecopy_copy_known != nullptr && g_hooks.safecopy_copy_known(from, into, n)) return true;
+  return g_hooks.host_read_title != nullptr && g_hooks.host_read_title(from, into, n);
+}
+
+Range transient() noexcept {
+  return {static_cast<usize>(g_transient[0].load(std::memory_order_relaxed)),
+          static_cast<usize>(g_transient[1].load(std::memory_order_relaxed))};
+}
+
+}  // namespace diag
 
 void install() {
   descriptor::host::HostHooks h = descriptor::host::host_hooks();
@@ -596,6 +655,7 @@ void reset() {
   for (auto& c : g_lie) c.store(0, std::memory_order_relaxed);
   g_transient[0].store(0, std::memory_order_relaxed);
   g_transient[1].store(0, std::memory_order_relaxed);
+  diag::reset();
 }
 
 }  // namespace detail

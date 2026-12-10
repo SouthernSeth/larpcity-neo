@@ -356,7 +356,8 @@ target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/allocators_win.
 
 # staging.rs and heapfeed.rs.
 target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/staging_win.cpp>
-  $<$<PLATFORM_ID:Windows>:src/gpu/heapfeed_win.cpp>)
+  $<$<PLATFORM_ID:Windows>:src/gpu/heapfeed_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/heapfeed_diag.cpp>)
 
 # larp-shader: the console shader translator (the GFX10 decoder so far).
 larp_library(larp_shader
@@ -704,7 +705,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/finals_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/pager_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/poolheap_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/heapfeed_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/heapfeed_test.cpp tests/unit/gpu/heapfeed_diag_test.cpp)
   # apps/larp title hooks (no GPU layer behind them here: apps/larp/layer.h).
   target_sources(larp_unit PRIVATE tests/unit/app/hooks_test.cpp apps/larp/hooks.cpp apps/larp/pieces.cpp apps/larp/copyback.cpp)
   # `larp inspect` on made images.
@@ -1599,6 +1600,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_heapfeed COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-heapfeed -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_heapfeed_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_heapfeed_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # heapfeed.rs's diagnostics: the check of LARP_HEAP_CHECK=1 at the flips and the lists' submissions, the ranges it
+  # follows and the report (tools/refdiff_gpu_heapfeed_diag.cpp; refdiff-rs runs heapfeed.rs as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_heapfeed_diag.cpp)
+  add_test(NAME refdiff_gpu_heapfeed_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-heapfeed-diag -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_heapfeed_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_heapfeed_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # zlib inflate into a fixed buffer (dstorage's inflate_into) vs zlib-rs: 1,500 of 6,000 cases.
   add_test(NAME refdiff_zlib COMMAND ${CMAKE_COMMAND}

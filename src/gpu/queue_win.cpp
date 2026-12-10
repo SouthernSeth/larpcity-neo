@@ -16,6 +16,7 @@
 #include "larp/core/prof.h"
 #include "larp/gpu/device.h"
 #include "larp/gpu/fence.h"
+#include "larp/gpu/heapfeed.h"
 #include "larp/gpu/perf_flags.h"
 #include "larp/gpu/pix.h"
 #include "larp/gpu/query.h"
@@ -887,6 +888,9 @@ void drain_held(bool all) {
             break;
           }
           case Held::What::Run: {
+            // Diagnostics: the fed heap's check names the lists a released
+            // part (heapfeed::Released).
+            const heapfeed::Released released = heapfeed::Released::part();
             const QueueHooks& h = hooks();
             if (host_late() && host_there()) {
               // Not waited for: the host keeps the lists until they are settled.

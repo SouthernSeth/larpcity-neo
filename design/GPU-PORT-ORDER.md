@@ -163,3 +163,13 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `heapfeed`'s diagnostics (`gpu/heapfeed.h`, `src/gpu/heapfeed_diag.cpp`): the check of
+  `LARP_HEAP_CHECK=1` with its model of what went up, title memory compared with it at each flip
+  (`flipped`, by the named parts of `regions`) and over the ranges the lists' binds read at their
+  submission (`Reads`, with the programs of `Binding`, the queues of `Submitting`, the released parts
+  of `Released`), the differing ranges followed to the announcements that cover them, and `report`.
+  Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); `frame::current` and
+  `passrec::flip` go through `HeapfeedHooks`, `askwhy`'s ask through `Asked`. Of the callers only
+  `queue`'s `release_held` (`Released`) is in; `draw`'s `State::bind`, the fed copy's refresh,
+  `host`'s lists and `Host::submit`, and `copystat::report` wait for their ports.
+  `refdiff_gpu_heapfeed_diag` compares them with heapfeed.rs as it is.
