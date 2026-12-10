@@ -8,7 +8,9 @@
 // binding's text, the hash and file name keys, the `.views` and `.interface` files (read through
 // `ReplaceCalls::read_text`), the views added to a translation's interface (with_views), what the host declares
 // (declared, interface), the log's texts, vkd3d-proton's FNV-1 and the NVIDIA shadow policy. The folder's reading,
-// the containers' checks, open/identity and apply come with later steps. report() is diagnostics-only: not ported.
+// the containers' checks and open/identity (gpu-mods-d-2) and apply (gpu-mods-d-3) follow below. report(), which
+// the Rust builds only with its `diagnostics` feature, is built always and kept when diagnostics()
+// (shader_replace_diag.cpp; its caller, copystat's report, is not ported yet).
 #include <array>
 #include <map>
 #include <memory>
@@ -262,6 +264,15 @@ void untranslated(std::string_view hash, std::string_view stage);
 // Fills PipelineHooks' replace_* entries and descriptor::host HostHooks::shader_replace_missing_wide_variants.
 void install();
 
+// ---- The diagnostics (the Rust's `diagnostics` feature: built always, kept when diagnostics()).
+
+// Whether the diagnostics are kept: in LARP_DIAGNOSTICS builds, or as the tests set it.
+[[nodiscard]] bool diagnostics() noexcept;
+// The diagnostics report's line, at debug: the programs replaced, of which without a translation, the files refused
+// and the files for programs that do not translate, since the start (counts(), without_count()). Nothing when not
+// diagnostics(). Its caller, copystat's report, is not ported yet.
+void report();
+
 namespace detail {
 // str::trim (Unicode white space).
 [[nodiscard]] std::string_view trim_text(std::string_view s) noexcept;
@@ -273,6 +284,10 @@ void count_refused() noexcept;
 void set_files_for_tests(Files files);
 // Forgets the replacements in use that pick structures from the view heap, for tests.
 void forget_heap_for_tests();
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS decides).
+void set_diagnostics(std::optional<bool> on) noexcept;
+// Where report()'s line goes (null: ReplaceCalls::log_debug, the log at debug).
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
 }  // namespace detail
 
 }  // namespace larp::gpu::shader_replace

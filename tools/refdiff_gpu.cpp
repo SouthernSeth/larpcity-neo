@@ -1697,6 +1697,8 @@ int gpu_shader_replace_run(int argc, char** argv);
 int gpu_shader_replace_folder_run(int argc, char** argv);
 // tools/refdiff_gpu_shader_replace_apply.cpp: shader_replace.rs's apply side; -1 where the mode is not its.
 int gpu_shader_replace_apply_run(int argc, char** argv);
+// tools/refdiff_gpu_shader_replace_diag.cpp: shader_replace.rs's diagnostics report; -1 where the mode is not its.
+int gpu_shader_replace_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_wcheap.cpp: wcheap.rs; -1 where the mode is not its.
 int gpu_wcheap_run(int argc, char** argv);
 // tools/refdiff_gpu_capture.cpp: capture.rs; -1 where the mode is not its.
@@ -1864,6 +1866,8 @@ int gpu_run(int argc, char** argv) {
   if (const int shader_replace_d1 = gpu_shader_replace_run(argc, argv); shader_replace_d1 >= 0) return shader_replace_d1;
   if (const int shader_replace_d2 = gpu_shader_replace_folder_run(argc, argv); shader_replace_d2 >= 0) return shader_replace_d2;
   if (const int shader_replace_d3 = gpu_shader_replace_apply_run(argc, argv); shader_replace_d3 >= 0) return shader_replace_d3;
+  if (const int shader_replace_diag = gpu_shader_replace_diag_run(argc, argv); shader_replace_diag >= 0)
+    return shader_replace_diag;
   if (const int wcheap_d4 = gpu_wcheap_run(argc, argv); wcheap_d4 >= 0) return wcheap_d4;
   if (const int capture_d5 = gpu_capture_run(argc, argv); capture_d5 >= 0) return capture_d5;
   if (const int bvh_a7 = gpu_bvh_run(argc, argv); bvh_a7 >= 0) return bvh_a7;

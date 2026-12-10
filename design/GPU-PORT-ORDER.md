@@ -163,3 +163,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `shader_replace`'s diagnostics (`gpu/shader_replace.h`, `src/gpu/shader_replace_diag.cpp`): `report`,
+  the line of the programs replaced, of which without a translation, the files refused and the files
+  for programs that do not translate since the start, read from the counters the folder and `apply`
+  keep (`counts`, `without_count`). Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`);
+  the line goes to a line sink when one is set, else `ReplaceCalls::log_debug`. Its caller,
+  `copystat::report`, waits for its port. `refdiff_gpu_shader_replace_diag` compares it with
+  shader_replace.rs's counters, `counts` and `report` taken verbatim.

@@ -301,6 +301,8 @@ target_sources(larp_gpu PRIVATE src/gpu/shader_replace.cpp $<$<PLATFORM_ID:Windo
 target_sources(larp_gpu PRIVATE src/gpu/shader_replace_folder.cpp)
 # shader_replace.rs's use of it (gpu-mods-d-3): apply, without_translation, install().
 target_sources(larp_gpu PRIVATE src/gpu/shader_replace_apply.cpp)
+# shader_replace.rs's diagnostics: report() (built always, kept when diagnostics()).
+target_sources(larp_gpu PRIVATE src/gpu/shader_replace_diag.cpp)
 # wcheap.rs (gpu-mods-d-4): the title's write-combined heap, taken buffers, install().
 target_sources(larp_gpu PRIVATE src/gpu/wcheap.cpp)
 # capture.rs (gpu-mods-d-5): presented frames saved as PNG files, install().
@@ -666,7 +668,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/fillclose_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/formatviews_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_apply_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_apply_test.cpp tests/unit/gpu/shader_replace_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/wcheap_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/capture_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/bvh_test.cpp)
@@ -1367,6 +1369,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_shader_replace_folder COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-shader-replace-folder -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_shader_replace_folder_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_shader_replace_folder_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # shader_replace.rs's diagnostics report (tools/refdiff_gpu_shader_replace_diag.cpp; refdiff-rs runs its counters,
+  # counts() and report() verbatim), 1,000 cases.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_shader_replace_diag.cpp)
+  add_test(NAME refdiff_gpu_shader_replace_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-shader-replace-diag -DARGS=1000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_shader_replace_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_shader_replace_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # shader_replace.rs's declarations' side (tools/refdiff_gpu_shader_replace.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_shader_replace.cpp)
