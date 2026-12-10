@@ -163,3 +163,9 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `capture`'s diagnostics, first part (`gpu/capture.h`, `src/gpu/capture_diag.cpp`): the operations' lines
+  of the captured frames (`op`, `last_op`, `keep_last_op`; `frame-<n>-ops.txt`), the ring of lines before the
+  world (`before-world-ops.txt`, written by `frame_drew`), and the probe of a shown picture (`probe`, `black`,
+  `recent_levels`). Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); the files and the probe's
+  copies go through `CaptureCalls`. Not ported: the target dumps, the cells and the bytes
+  (`LARP_DUMP_DRAW_BYTES`). `refdiff_gpu_capture_diag` compares them with capture.rs as it is.

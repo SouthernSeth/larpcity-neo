@@ -1,7 +1,8 @@
 // capture.rs's real calls (gpu-mods-d-5): the environment as OsString's (shader_replace's), larp_core::switch::on,
 // queue::presented, std::fs::remove_file and std::fs::write (their io::Error Display: "<system message> (os error
 // N)"), the stored-block zlib stream (gpu/capture.h's known difference), a thread named as the Rust's, the log
-// (target larp_gpu::capture), and the D3D12 calls of read_back_of/save_read_back with hostmem's count.
+// (target larp_gpu::capture), and the D3D12 calls of read_back_of/save_read_back with hostmem's count; for the
+// diagnostics, the ops files (std::fs::File: created, written, closed) and the probe's boxed copies.
 // shader_replace.h first: its `interface` names are a macro once windows.h is in (capture.h).
 #include "larp/gpu/shader_replace.h"
 #include "larp/gpu/capture.h"
@@ -104,6 +105,28 @@ std::optional<std::string> write_file(std::string_view path, std::span<const u8>
   return error;
 }
 
+// std::fs::File::create: write access, made or emptied, shared for reading, writing and deleting (the Rust's
+// OpenOptions defaults).
+void* create_file(std::string_view path) {
+  const HANDLE file =
+      CreateFileW(wide_of(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  return file == INVALID_HANDLE_VALUE ? nullptr : file;
+}
+
+// writeln!: every byte, an error ending it (and let be).
+void append_file(void* file, std::string_view text) {
+  usize at = 0;
+  while (at < text.size()) {
+    const DWORD want = static_cast<DWORD>(std::min<usize>(text.size() - at, 0x4000'0000));
+    DWORD wrote = 0;
+    if (!WriteFile(static_cast<HANDLE>(file), text.data() + at, want, &wrote, nullptr) || wrote == 0) return;
+    at += wrote;
+  }
+}
+
+void close_file(void* file) { CloseHandle(static_cast<HANDLE>(file)); }
+
 DWORD WINAPI run_work(void* param) {
   auto* work = static_cast<std::function<void()>*>(param);
   (*work)();
@@ -158,6 +181,12 @@ CaptureCalls real_capture_calls() {
   };
   c.map = [](ID3D12Resource* resource, void** data) { return resource->Map(0, nullptr, data); };
   c.unmap = [](ID3D12Resource* resource) { resource->Unmap(0, nullptr); };
+  c.create_file = &create_file;
+  c.append_file = &append_file;
+  c.close_file = &close_file;
+  c.copy_texture_box = [](ID3D12GraphicsCommandList* list, const D3D12_TEXTURE_COPY_LOCATION& to,
+                          const D3D12_TEXTURE_COPY_LOCATION& from,
+                          const D3D12_BOX& box) { list->CopyTextureRegion(&to, 0, 0, 0, &from, &box); };
   return c;
 }
 

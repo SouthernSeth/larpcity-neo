@@ -536,6 +536,8 @@ int gpu_capture_run(int argc, char** argv) {
   const cp::CaptureCalls saved = cp::capture_calls();
   cp::set_capture_calls(stand_ins());
   g_mix = Mix{20261210};
+  // The Rust's lines without its diagnostics feature (frame_drew writes no ring).
+  cp::detail::set_diagnostics(false);
   constexpr std::array<std::string_view, 16> kWords{" [W:", " [D:", " [T:", " IDAT:", "IDAT:bad", " rm", "=1 ", " th",
                                                     "=0",   " mp",  " cc",  "=E",     " SR",      " w",  "sig", " gf"};
   for (u64 i = 0; i < n; ++i) {
@@ -546,6 +548,7 @@ int gpu_capture_run(int argc, char** argv) {
     std::printf("c%llu:%s\n", static_cast<unsigned long long>(i), g_said.c_str());
   }
   cp::detail::forget_for_tests();
+  cp::detail::set_diagnostics(std::nullopt);
   cp::set_capture_calls(saved);
   std::fprintf(stderr,
                "case mix (cases with: W, D, T lines, IDAT, IDAT bad, rm, '=1 ', th, '=0', mp, cc, =E, SR, w, sig, "

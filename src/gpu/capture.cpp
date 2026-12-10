@@ -1,4 +1,4 @@
-// capture.rs (larp-gpu at 06c7b857, lines 1-440) but diagnostics: see gpu/capture.h.
+// capture.rs (larp-gpu at 06c7b857, lines 1-440) but diagnostics (capture_diag.cpp): see gpu/capture.h.
 // shader_replace.h first: its `interface` names are a macro once windows.h is in (capture.h).
 #include "larp/gpu/shader_replace.h"
 #include "larp/gpu/capture.h"
@@ -41,6 +41,10 @@ CaptureCalls filled(const CaptureCalls& in) {
   LARP_CAPTURE_FILL(copy_texture_region)
   LARP_CAPTURE_FILL(map)
   LARP_CAPTURE_FILL(unmap)
+  LARP_CAPTURE_FILL(create_file)
+  LARP_CAPTURE_FILL(append_file)
+  LARP_CAPTURE_FILL(close_file)
+  LARP_CAPTURE_FILL(copy_texture_box)
   return out;
 }
 
@@ -181,6 +185,7 @@ void frame_drew(u64 frame, u64 drawn) {
     C().log(Level::Debug,
             std::format("capture: the first frame of 500 draws or more; frames {} and {} are captured frame={}",
                         frame + 2, frame + 6, frame));
+    detail::write_ring();
   }
 }
 
@@ -378,6 +383,8 @@ void install() {
 u64 detail::now() noexcept { return g_now.load(kRelaxed); }
 
 u64 detail::world() noexcept { return g_world.load(kRelaxed); }
+
+void detail::set_world(u64 frame) noexcept { g_world.store(frame, kRelaxed); }
 
 void detail::forget_for_tests() noexcept {
   g_folder.forget();

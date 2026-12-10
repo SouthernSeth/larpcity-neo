@@ -6,14 +6,21 @@
 //
 // Every call outside the module is a `CaptureCalls` entry (capture_win.cpp fills the real ones): the environment,
 // larp_core::switch::on, queue::presented, the files, the compressor, the picture's thread, the log and the D3D12
-// calls of read_back_of/save_read_back. The refdiff and the unit tests run on stand-ins.
+// calls of read_back_of/save_read_back; with the diagnostics, the ops files and the probe's copies. The refdiff and
+// the unit tests run on stand-ins.
 //
 // Known difference: the release compresses the picture with zlib-rs at level 3; the real compressor here writes the
 // zlib stream with stored (uncompressed) deflate blocks (`zlib_stored`): the PNGs are valid and larger. The level-3
 // encoder is a later step (gpu-mods-d-6).
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (the operations' lines, the ring of lines before
-// the world, the target dumps, cells, bytes, probes and levels).
+// The Rust's `diagnostics` feature's operations' lines (`op`, `last_op`, `keep_last_op`; `frame-<n>-ops.txt`), the
+// ring of lines before the world (`before-world-ops.txt`, written by `frame_drew`), and the probe of a shown picture
+// (`probe`, `black`, `recent_levels`) are built always and kept when `diagnostics()` (LARP_DIAGNOSTICS builds, or as
+// the tests set it); off, they do nothing.
+//
+// Not ported: the rest of what only the Rust's `diagnostics` feature builds: the target dumps (`dumped`,
+// `note_target`, `dump_targets`, `dump_one`, `stencil_values`, `to_rgba`), the cells (`probe_cells`,
+// `cells_of_draw`, `dump_cells`) and the bytes (`LARP_DUMP_DRAW_BYTES`: `bytes_wanted`, `draw_bytes`, `dump_bytes`).
 //
 // This header brings in windows.h, whose `interface` macro breaks gpu/shader_replace.h: a file that needs both
 // includes that one first.
@@ -30,6 +37,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "larp/core/base.h"
@@ -79,6 +87,14 @@ struct CaptureCalls {
   // ID3D12Resource::Map(0, no range, &data) and Unmap(0, no range).
   HRESULT (*map)(ID3D12Resource* resource, void** data) = nullptr;
   void (*unmap)(ID3D12Resource* resource) = nullptr;
+  // Diagnostics. std::fs::File::create(path): the file, or null (an error); writeln!'s bytes into it (errors
+  // ignored); the File dropped.
+  void* (*create_file)(std::string_view path) = nullptr;
+  void (*append_file)(void* file, std::string_view text) = nullptr;
+  void (*close_file)(void* file) = nullptr;
+  // ID3D12GraphicsCommandList::CopyTextureRegion(to, 0, 0, 0, from, box).
+  void (*copy_texture_box)(ID3D12GraphicsCommandList* list, const D3D12_TEXTURE_COPY_LOCATION& to,
+                           const D3D12_TEXTURE_COPY_LOCATION& from, const D3D12_BOX& box) = nullptr;
 };
 
 [[nodiscard]] const CaptureCalls& capture_calls() noexcept;
@@ -96,7 +112,8 @@ void key();
 // 2nd, 6th, 30th or 80th after the world's first. At a new `n`, a file named `now` in the folder (removed here)
 // asks for frame n + 2.
 [[nodiscard]] bool listed(u64 n);
-// At the present of `frame`: the draws run on the host so far (`QueueHooks::capture_frame_drew`).
+// At the present of `frame`: the draws run on the host so far (`QueueHooks::capture_frame_drew`). With the
+// diagnostics, at the world's first frame, the ring of lines before it is written out (`op`).
 void frame_drew(u64 frame, u64 drawn);
 // Whether frame `n` is saved.
 [[nodiscard]] bool wanted(u64 n);
@@ -126,6 +143,42 @@ void install();
 // The runtime's entry alone, into a table being made (as watch::fill_gpu_hooks).
 void fill_gpu_hooks(hle::GpuHooks& hooks);
 
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+// With a capture folder, for the frames `listed` (`recorded`): `what` is added to the frame's `frame-<n>-ops.txt`
+// as "<n> list <list:#x> <what>", one line per draw, dispatch, copy, clear or drop in the order recorded (the three
+// newest frames' files stay open). Before the world (LARP_CAPTURE_WORLD, its first frame not yet seen): at most 300
+// lines of a frame go to a ring of the last 6000, "frame <n> list <list:#x> <what>", written out as
+// `before-world-ops.txt` when the world starts (`frame_drew`). `what` is called only where a line is kept.
+void op(usize list, const std::function<std::string()>& what);
+// The number, in the frame's `frame-<n>-ops.txt`, of the last line this thread added.
+[[nodiscard]] u64 last_op() noexcept;
+namespace detail {
+void set_last_op(u64 n) noexcept;
+}  // namespace detail
+// Runs `f`, whose lines `last_op` does not name: the number stays the line before them (a wait recorded for a draw
+// already noted).
+template <class F>
+decltype(auto) keep_last_op(F&& f) {
+  struct Restore {
+    u64 last;
+    ~Restore() { detail::set_last_op(last); }
+  } restore{last_op()};
+  return std::forward<F>(f)();
+}
+// Records copies of a grid of 4x4 pixels of `texture` (8-bit colour, in the copy-source state) into a readback
+// buffer made on `device`, to tell black frames: the buffer (a reference the caller owns), or null (a texture of
+// another shape or format, or no buffer made).
+[[nodiscard]] ID3D12Resource* probe(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* texture);
+// Whether every pixel `probe` read into `buffer` is (near) black: the brightest channel under 8. That brightest
+// channel is kept, the last 12 (`recent_levels`). False if the buffer cannot be mapped.
+[[nodiscard]] bool black(ID3D12Resource* buffer);
+// The brightest probed channel of the last frames, oldest first: a fade darkens over several, a glitch drops at
+// once.
+[[nodiscard]] std::vector<u8> recent_levels();
+
 namespace detail {
 // The PNG writer's pieces (capture.rs chunk, crc32).
 [[nodiscard]] u32 crc32(std::span<const u8> bytes) noexcept;
@@ -144,6 +197,21 @@ void save_as(std::string_view name, u32 width, u32 height, usize pitch, bool bgr
 // Starts afresh, for tests: the variables are read again, NOW/WORLD none, frame_drew's last count 0, listed's
 // last frame none.
 void forget_for_tests() noexcept;
+// Diagnostics. The capture that what is recorded now belongs to, `window` being the frame the next present shows
+// (capture.rs's recorded): that frame if `listed`, or the one after it when that one was asked for on demand.
+[[nodiscard]] std::optional<u64> recorded(u64 window);
+// Whether `probe` may copy from a resource: a single-sampled TEXTURE2D of 8-bit colour, 64 pixels on a side or more.
+[[nodiscard]] bool probeable(i32 format, u32 samples, i32 dimension, u64 width, u64 height) noexcept;
+// frame_drew's diagnostics, at the world's first frame: the ring of op's lines before it, taken, written to the
+// folder as `before-world-ops.txt` (one line break between lines; an error is let be).
+void write_ring();
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS decides); WORLD set (u64 max: the world
+// is over, its next first frame is found again); the ring's lines; the ops files closed, the ring, its count of a
+// frame's lines and the levels emptied, this thread's last line 0.
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_world(u64 frame) noexcept;
+[[nodiscard]] std::vector<std::string> ring();
+void forget_diagnostics_for_tests();
 }  // namespace detail
 
 }  // namespace larp::gpu::capture
