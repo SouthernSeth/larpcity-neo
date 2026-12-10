@@ -1,7 +1,9 @@
-// host.rs's frame meter (larp-gpu at 06c7b857, host.rs 14549-15150): Plots, Headline, Meter. See host_meter.h.
+// host.rs's frame meter (larp-gpu at 06c7b857, host.rs 14549-15150): Plots, Headline, Meter, and their
+// diagnostics (kept when diagnostics()). See host_meter.h.
 #include "larp/gpu/host_meter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <format>
 #include <limits>
@@ -16,6 +18,9 @@ MeterCalls real_meter_calls();  // host_meter_win.cpp
 }
 
 namespace {
+
+// Diagnostics: -1 LARP_DIAGNOSTICS decides; 0, 1 set by the tests.
+std::atomic<int> g_forced{-1};
 
 MeterCalls& table() {
   static MeterCalls calls = detail::real_meter_calls();
@@ -40,6 +45,11 @@ void plot(std::string_view name, f64 value) {
   if (table().plot) table().plot(name, value);
 }
 bool tracy_on() { return table().tracy_on && table().tracy_on(); }
+// Calls a diagnostics entry that answers nothing, if it is set.
+template <class F, class... A>
+void call(F f, A... a) {
+  if (f) f(a...);
+}
 
 // Instant - Instant (saturating, as Rust's).
 i64 elapsed_ns(i64 now, i64 before) { return now > before ? now - before : 0; }
@@ -73,8 +83,46 @@ void set_meter_calls(const MeterCalls& c) {
   keep(t.take, c.take); keep(t.side, c.side); keep(t.card_clock_line, c.card_clock_line);
   keep(t.overlay_second, c.overlay_second); keep(t.video_memory_groups, c.video_memory_groups); keep(t.log, c.log);
   keep(t.window_text, c.window_text); keep(t.set_caption, c.set_caption); keep(t.build_name, c.build_name);
+  keep(t.frame_current, c.frame_current);
+  keep(t.frame_trace, c.frame_trace);
+  keep(t.copystat_count, c.copystat_count);
+  keep(t.copystat_presented, c.copystat_presented);
+  keep(t.copystat_log, c.copystat_log);
+  keep(t.queues_line, c.queues_line);
+  keep(t.safecopy_steps_line, c.safecopy_steps_line);
+  keep(t.fillclose_line, c.fillclose_line);
+  keep(t.constcheck_line, c.constcheck_line);
+  keep(t.passrec_line, c.passrec_line);
+  keep(t.drawstat_line, c.drawstat_line);
+  keep(t.descriptor_stage_line, c.descriptor_stage_line);
+  keep(t.list_dispatch_x_line, c.list_dispatch_x_line);
+  keep(t.skinstat_line, c.skinstat_line);
+  keep(t.nullviews_line, c.nullviews_line);
+  keep(t.texture_unfed_line, c.texture_unfed_line);
+  keep(t.shows_line, c.shows_line);
+  keep(t.tableslots_line, c.tableslots_line);
+  keep(t.descriptor_makings_line, c.descriptor_makings_line);
+  keep(t.reports, c.reports);
+  keep(t.watch_slow_asks, c.watch_slow_asks);
+  keep(t.pipeline_take_drops, c.pipeline_take_drops);
+  keep(t.draw_heap_sweep_found, c.draw_heap_sweep_found);
 }
 const MeterCalls& meter_calls() { return table(); }
+
+bool diagnostics() noexcept {
+  const int forced = g_forced.load(std::memory_order_relaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
+
+namespace detail {
+void set_diagnostics(std::optional<bool> on) noexcept {
+  g_forced.store(on ? (*on ? 1 : 0) : -1, std::memory_order_relaxed);
+}
+}  // namespace detail
 
 f64 secs_f64(i64 ns) {
   const u64 n = static_cast<u64>(ns < 0 ? 0 : ns);
@@ -101,6 +149,8 @@ std::array<u64, kPlotted> Plots::read() {
   for (usize i = 0; i < 2; ++i) v[6 + i] = load(gauge_at(Gauge::Preparing0, i));
   v[8] = load(Gauge::CopyBack0);
   v[9] = load(Gauge::CopyBack1);
+  if (diagnostics() && table().copystat_count)
+    for (usize i = 0; i < kCopyStats; ++i) v[10 + i] = table().copystat_count(static_cast<CopyStat>(i));
   return v;
 }
 
@@ -124,6 +174,15 @@ void Plots::frame() {
   plot("copies MB", d[7] / 1e6);
   plot("copying back ms", d[8] / 1e3);
   plot("copying back MB", d[9] / 1e6);
+  if (diagnostics()) {
+    plot("title copies", d[10]);
+    plot("title copies MB", d[11] / 1e6);
+    plot("refreshes", d[12]);
+    plot("refreshes MB", d[13] / 1e6);
+    plot("list calls", d[14]);
+    plot("list calls ms", d[15] / 1e6);
+    plot("write-watch askings ms", d[16] / 1e3);
+  }
 }
 
 void Plots::taken(const usize* which, usize n) {
@@ -194,6 +253,13 @@ void Meter::frame_at(void* hwnd, i64 now) {
     const u64 us = static_cast<u64>(elapsed_ns(now, *before)) / 1000u;
     intervals.push_back(static_cast<u32>(std::min<u64>(us, std::numeric_limits<u32>::max())));
   }
+  const bool diag = diagnostics();
+  if (diag) {
+    if (table().frame_trace)
+      table().frame_trace(
+          std::format("present: counted token={}", table().frame_current ? table().frame_current() : u64{0}));
+    call(table().copystat_presented);
+  }
   frames += 1;
   line_frames += 1;
   plots.frame();
@@ -261,6 +327,19 @@ void Meter::frame_at(void* hwnd, i64 now) {
                     r[0], r[1], r[2], r[4], r[5], r[6], r[7]));
   }
   side(Side::LateLine, fr);
+  if (diag) {
+    const MeterCalls& t = table();
+    call(t.queues_line, fr);
+    call(t.safecopy_steps_line, fr);
+    call(t.fillclose_line, fr);
+    call(t.constcheck_line, fr);
+    call(t.passrec_line, fr);
+    call(t.drawstat_line, fr);
+    call(t.descriptor_stage_line, fr);
+    call(t.list_dispatch_x_line, fr);
+    call(t.skinstat_line, fr);
+    call(t.nullviews_line, fr);
+  }
   const std::optional<f64> busy = table().card_clock_line ? table().card_clock_line(fr, ms) : std::nullopt;
   headline.add(secs_f64(elapsed), fr, {cpu, gpu, copy_ms, copy_mb, back_ms, back_mb, draws, dropped, indirect}, busy);
   if (table().overlay_second) table().overlay_second(busy, copy_mb);
@@ -279,6 +358,7 @@ void Meter::frame_at(void* hwnd, i64 now) {
                                     passes, pieces, compares));
   }
   {
+    if (diag) call(table().texture_unfed_line, fr);
     const f64 changes = static_cast<f64>(take(Gauge::Remaps0)) / 1.0 / fr;
     const f64 waiting = static_cast<f64>(take(Gauge::Remaps1)) / 1e3 / fr;
     const f64 under_way = static_cast<f64>(take(Gauge::Remaps2)) / 1e3 / fr;
@@ -301,6 +381,10 @@ void Meter::frame_at(void* hwnd, i64 now) {
     side(Side::PagerLine, fr);
     side(Side::MipsLine, fr);
     side(Side::SlotfreeLine, fr);
+    if (diag) {
+      call(table().shows_line);
+      call(table().tableslots_line, fr);
+    }
   }
   const f64 picked = static_cast<f64>(take(Gauge::HeapBufferPasses)) / fr;
   const f64 picked_ms = static_cast<f64>(take(Gauge::HeapBufferMicros)) / 1e3 / fr;
@@ -311,10 +395,24 @@ void Meter::frame_at(void* hwnd, i64 now) {
   const f64 planes = static_cast<f64>(take(Gauge::Planes0)) / fr;
   std::array<u64, 10> card{};
   for (usize i = 0; i < 10; ++i) card[i] = take(gauge_at(Gauge::CardStats0, i));
+  // Diagnostics: taken every second, said by the report (over the same frames as the counts above).
+  std::array<u64, 3> slow{};
+  std::vector<std::pair<std::string, u64>> drops;
+  if (diag) {
+    if (table().watch_slow_asks) slow = table().watch_slow_asks();
+    if (table().pipeline_take_drops) drops = table().pipeline_take_drops();
+  }
   if (elapsed_ns(now, logged) >= 5'000'000'000) {
     logged = now;
     const f64 lf = static_cast<f64>(std::exchange(line_frames, 0));
     intervals_line();
+    if (diag) {
+      call(table().descriptor_makings_line);
+      say(Level::Debug, std::format("write-watch askings of a millisecond or more: {:.1f} a frame, {:.1f} ms a frame; "
+                                    "the longest asking {:.1f} ms",
+                                    static_cast<f64>(slow[0]) / fr, static_cast<f64>(slow[1]) / 1e3 / fr,
+                                    static_cast<f64>(slow[2]) / 1e3));
+    }
     {
       const f64 t0 = static_cast<f64>(take(Gauge::Small1)) / lf;
       const f64 t1 = static_cast<f64>(take(Gauge::Small2)) / lf;
@@ -344,12 +442,24 @@ void Meter::frame_at(void* hwnd, i64 now) {
       for (usize i = 0; i < 5; ++i) why[i] = static_cast<f64>(take(gauge_at(Gauge::HeapPassWhy0, i))) / lf;
       const f64 freed0 = static_cast<f64>(take(Gauge::FreedSlots0)) / lf;
       const f64 freed1 = static_cast<f64>(take(Gauge::FreedSlots1)) / lf;
+      // The sweep is a diagnostics build's (draw's pass).
+      std::string sweep = "no sweep in this build";
+      if (diag) {
+        std::array<u64, 5> found{};
+        if (table().draw_heap_sweep_found)
+          for (usize i = 0; i < 5; ++i) found[i] = table().draw_heap_sweep_found(i);
+        sweep = std::format(
+            "{:.0f} as the sweep's share; slots the sweep found changed that none of those had named, "
+            "so far: {} whose view had ended, {} whose memory has no copy any more, {} with a copy "
+            "where there was none, {} with another copy, {} reading another range of the same copy",
+            why[4], found[0], found[1], found[2], found[3], found[4]);
+      }
       say(Level::Debug,
           std::format("buffer views picked by index, looked at per frame by what named them: {:.0f} written, {:.0f} "
                       "whose view a release ended, {:.0f} whose memory's host copies changed, {:.0f} in a pass over "
-                      "all of them, no sweep in this build; view slots the title freed per frame: {:.0f}, {:.0f} of "
-                      "them holding a buffer view (named as written)",
-                      why[0], why[1], why[2], why[3], freed0, freed1));
+                      "all of them, {}; view slots the title freed per frame: {:.0f}, {:.0f} of them holding a buffer "
+                      "view (named as written)",
+                      why[0], why[1], why[2], why[3], sweep, freed0, freed1));
     }
     say(Level::Debug,
         std::format("heap buffer views picked by index per frame: {:.1f} passes, {:.1f} ms, {:.0f} buffer views looked "
@@ -381,6 +491,15 @@ void Meter::frame_at(void* hwnd, i64 now) {
     side(Side::CardzonesReport, 0);
     side(Side::MemoryLine, 0);
     side(Side::EveryReport, 0);
+    if (diag) {
+      call(table().copystat_log, lf);
+      if (table().reports)
+        for (void (*report)() : table().reports()) report();
+      plots.taken(kTakenByLines.data(), kTakenByLines.size());
+      for (usize i = 0; i < drops.size() && i < kDropsSaid; ++i)
+        say(Level::Debug, std::format("draws dropped without a host pipeline: {:.1f} a frame, {}",
+                                      static_cast<f64>(drops[i].second) / fr, drops[i].first));
+    }
   }
   if (!caption) {
     std::vector<char16_t> buffer(512, 0);

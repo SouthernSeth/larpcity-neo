@@ -1671,6 +1671,8 @@ int gpu_host_late_run(int argc, char** argv);
 int gpu_host_lists_run(int argc, char** argv);
 // tools/refdiff_gpu_host_meter.cpp: host.rs's frame meter; -1 where the mode is not its.
 int gpu_host_meter_run(int argc, char** argv);
+// tools/refdiff_gpu_host_meter_diag.cpp: host.rs's frame meter's diagnostics; -1 where the mode is not its.
+int gpu_host_meter_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_host_planes.cpp: host.rs's plane pass and twin copies; -1 where the mode is not its.
 int gpu_host_planes_run(int argc, char** argv);
 // tools/refdiff_gpu_host_present.cpp: host.rs's swap chain and shown window; -1 where the mode is not its.
@@ -1807,6 +1809,7 @@ int gpu_run(int argc, char** argv) {
   if (const int host_late = gpu_host_late_run(argc, argv); host_late >= 0) return host_late;
   if (const int host_lists = gpu_host_lists_run(argc, argv); host_lists >= 0) return host_lists;
   if (const int host_meter = gpu_host_meter_run(argc, argv); host_meter >= 0) return host_meter;
+  if (const int host_meter_diag = gpu_host_meter_diag_run(argc, argv); host_meter_diag >= 0) return host_meter_diag;
   if (const int host_planes = gpu_host_planes_run(argc, argv); host_planes >= 0) return host_planes;
   if (const int host_present = gpu_host_present_run(argc, argv); host_present >= 0) return host_present;
   if (const int host_present2 = gpu_host_present2_run(argc, argv); host_present2 >= 0) return host_present2;

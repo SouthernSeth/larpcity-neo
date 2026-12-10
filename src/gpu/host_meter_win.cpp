@@ -1,7 +1,9 @@
 // host.rs's frame meter: the real MeterCalls. The counters of modules not yet wired here (load/take), the other
 // modules' lines (side) but presents_ahead_line, overlay::perf::second, the profiler's plots and the card's video
-// memory groups stay unset (answer 0 / do nothing) until host-21's install maps them; see scratch STATE.md.
-#include "larp/gpu/host_meter.h"
+// memory groups stay unset (answer 0 / do nothing) until host-21's install maps them; see scratch STATE.md. Of the
+// diagnostics entries, frame::current, the trace line and on_report's list are set; the other modules' lines,
+// copystat, the slow askings, the drops and the sweep's counts stay unset until those modules' diagnostics land.
+#include <windows.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -9,10 +11,10 @@
 #include <thread>
 #include <utility>
 
+#include "larp/gpu/frame.h"
 #include "larp/gpu/host.h"
+#include "larp/gpu/host_meter.h"
 #include "larp/gpu/host_report.h"
-
-#include <windows.h>
 
 namespace larp::gpu::host {
 
@@ -28,6 +30,9 @@ void real_side(Side which, f64) {
 }
 
 void real_log(Level level, std::string_view text) { log_text(level, "larp_gpu::host", text); }
+
+u64 real_frame_current() { return frame::current(); }
+void real_frame_trace(std::string_view text) { log_text(Level::Trace, "larp_gpu::frame", text); }
 
 int real_window_text(void* hwnd, char16_t* buffer, int len) {
   return InternalGetWindowText(static_cast<HWND>(hwnd), reinterpret_cast<wchar_t*>(buffer), len);
@@ -87,6 +92,9 @@ MeterCalls real_meter_calls() {
   c.window_text = real_window_text;
   c.set_caption = real_set_caption;
   c.build_name = real_build_name;
+  c.frame_current = real_frame_current;
+  c.frame_trace = real_frame_trace;
+  c.reports = reports;
   return c;
 }
 }  // namespace detail

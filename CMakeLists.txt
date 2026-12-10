@@ -653,7 +653,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_hand_back_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_land_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_lists_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/host_meter_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_meter_test.cpp tests/unit/gpu/host_meter_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_planes_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_present_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_show_test.cpp)
@@ -1260,6 +1260,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_host_meter COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-meter -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_host_meter_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_meter_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's frame meter's diagnostics: copystat's plots, the present's trace, the other modules' lines, the slow
+  # askings, the sweep, the reports and the drops (tools/refdiff_gpu_host_meter_diag.cpp; refdiff-rs runs host.rs's
+  # meter items as they are).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_meter_diag.cpp)
+  add_test(NAME refdiff_gpu_host_meter_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-meter-diag -DARGS=200
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_meter_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_meter_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # host.rs's plane pass and twin copies: heap, compiles, pipelines per twin kind and format, the pass's
   # commands, the copies through a stencil twin's buffer (tools/refdiff_gpu_host_planes.cpp), 2,000 of 30,000.

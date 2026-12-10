@@ -163,3 +163,14 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `host`'s frame meter's diagnostics (`gpu/host_meter.h`, `src/gpu/host_meter.cpp`): copystat's seven
+  plotted counts (`TAKEN_BY_LINES`, taken by the report), the present's trace line with the frame's token,
+  the write-watch's slow askings line, the heap sweep's words in the buffer views' line, the draws dropped
+  without a host pipeline (the first 40 reasons), and the other modules' diagnostics lines in the Rust's
+  order. Built always and kept when `host::diagnostics()` (`LARP_DIAGNOSTICS`); what they ask of other
+  modules (`copystat`, `queues`, `safecopy::steps_line`, `fillclose`, `constcheck`, `passrec`,
+  `drawstat`, `descriptor::stage`, `list::dispatch_x_line`, `skinstat`, `nullviews`,
+  `texture::unfed_line`, `shows`, `tableslots`, `descriptor::makings_line`, `watch::slow_asks`,
+  `pipeline::take_drops`, `draw::HEAP_SWEEP_FOUND`) goes through `MeterCalls` entries (null: not there);
+  `frame::current` and `on_report`'s list are set. `refdiff_gpu_host_meter_diag` compares them with
+  host.rs's meter items as they are.

@@ -2,14 +2,22 @@
 // (Plots), the logged frame line's figures summed over every second since it was last said (Headline), and the
 // Meter counting presented frames: the one-second figures, the lines of the five-second report, the window's
 // caption. Pure text and arithmetic: every counter, other module's line, clock, log and window call is a
-// `MeterCalls` entry, so the refdiff and the unit tests run on stand-ins. The diagnostics-only parts (copystat,
-// TAKEN_BY_LINES, the drops and slow asks lines, the other modules' diagnostics lines) are not ported.
+// `MeterCalls` entry, so the refdiff and the unit tests run on stand-ins.
+//
+// What the Rust builds only with its `diagnostics` feature is built always and kept when diagnostics()
+// (LARP_DIAGNOSTICS builds, or as the tests set it): copystat's seven plotted counts (TAKEN_BY_LINES, taken by the
+// report), the present's trace line with the frame's token, the write-watch's slow askings line, the heap sweep's
+// words in the buffer views' line, the draws dropped without a host pipeline (the first 40 reasons), and the other
+// modules' diagnostics lines and calls, each a MeterCalls entry (null: not there). copystat itself (copystat.rs,
+// 1,703 lines: its counts, presented and log, whose report calls barriers', pieces', rt's, finals' and the other
+// modules' reports) is not ported here: it is reached through the copystat_* entries.
 #pragma once
 
 #include <array>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "larp/core/base.h"
@@ -43,6 +51,10 @@ enum class Side : u8 {
   PagerLine, MipsLine, SlotfreeLine, MadeLog, AllocatorsLog, ReflexLine, CardzonesReport, MemoryLine, EveryReport
 };
 
+// copystat.rs's counts Plots reads in a diagnostics build (copystat::C), in that order.
+enum class CopyStat : u8 { Copies, CopyBytes, Refreshes, RefreshBytes, RecordCalls, RecordNs, WatchUs };
+inline constexpr usize kCopyStats = 7;
+
 // Times as nanoseconds of one monotonic clock (the Rust's Instant).
 struct MeterCalls {
   i64 (*now_ns)() = nullptr;
@@ -58,6 +70,38 @@ struct MeterCalls {
   int (*window_text)(void* hwnd, char16_t* buffer, int len) = nullptr;  // InternalGetWindowText
   void (*set_caption)(void* hwnd, std::vector<char16_t> text) = nullptr;  // the larp-caption thread's SetWindowTextW
   std::string_view (*build_name)() = nullptr;
+
+  // ---- Diagnostics: asked only when diagnostics(); null is "not there" (no line, 0, nothing). ----
+  u64 (*frame_current)() = nullptr;                      // crate::frame::current
+  void (*frame_trace)(std::string_view text) = nullptr;  // tracing::trace! (target larp_gpu::frame)
+  u64 (*copystat_count)(CopyStat which) = nullptr;       // copystat::count
+  void (*copystat_presented)() = nullptr;                // copystat::presented
+  void (*copystat_log)(f64 frames) = nullptr;            // copystat::log (the report's frames)
+  // The second's lines, in the Rust's order: queues::line, safecopy::steps_line, fillclose::line,
+  // constcheck::line, passrec::line, descriptor::host::drawstat::line, descriptor::stage::line,
+  // list::dispatch_x_line, skinstat::line, nullviews::line; then texture::unfed_line before the mapping's line,
+  // and shows::line, tableslots::line after slotfree's.
+  void (*queues_line)(f64 frames) = nullptr;
+  void (*safecopy_steps_line)(f64 frames) = nullptr;
+  void (*fillclose_line)(f64 frames) = nullptr;
+  void (*constcheck_line)(f64 frames) = nullptr;
+  void (*passrec_line)(f64 frames) = nullptr;
+  void (*drawstat_line)(f64 frames) = nullptr;
+  void (*descriptor_stage_line)(f64 frames) = nullptr;
+  void (*list_dispatch_x_line)(f64 frames) = nullptr;
+  void (*skinstat_line)(f64 frames) = nullptr;
+  void (*nullviews_line)(f64 frames) = nullptr;
+  void (*texture_unfed_line)(f64 frames) = nullptr;
+  void (*shows_line)() = nullptr;
+  void (*tableslots_line)(f64 frames) = nullptr;
+  // The report's: descriptor::makings_line (descriptor::makings::line), what on_report added (in order).
+  void (*descriptor_makings_line)() = nullptr;
+  std::vector<void (*)()> (*reports)() = nullptr;
+  // Taken every second, said by the report: watch::slow_asks ([count, us, longest us]) and pipeline::take_drops
+  // (the drops since the last call, most first).
+  std::array<u64, 3> (*watch_slow_asks)() = nullptr;
+  std::vector<std::pair<std::string, u64>> (*pipeline_take_drops)() = nullptr;
+  u64 (*draw_heap_sweep_found)(usize which) = nullptr;  // draw::HEAP_SWEEP_FOUND[which] (0-4), read
 };
 // Unset entries of `calls` keep the real ones.
 void set_meter_calls(const MeterCalls& calls);
@@ -65,8 +109,18 @@ void set_meter_calls(const MeterCalls& calls);
 
 [[nodiscard]] f64 secs_f64(i64 ns);  // Duration::as_secs_f64
 
+// Whether host.rs's diagnostics are kept (LARP_DIAGNOSTICS builds, or as the tests set it).
+[[nodiscard]] bool diagnostics() noexcept;
+namespace detail {
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS decides). The meter's lines go to the
+// `log` entry.
+void set_diagnostics(std::optional<bool> on) noexcept;
+}  // namespace detail
+
 inline constexpr usize kPlotted = 17;
 inline constexpr std::array<usize, 7> kTakenEachSecond{2, 4, 5, 6, 7, 8, 9};
+inline constexpr std::array<usize, 7> kTakenByLines{10, 11, 12, 13, 14, 15, 16};  // diagnostics
+inline constexpr usize kDropsSaid = 40;  // the report's lines of draws dropped, at most
 inline constexpr usize kHeadlineFigures = 9;
 
 struct Plots {
