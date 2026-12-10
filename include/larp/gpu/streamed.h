@@ -69,6 +69,11 @@ enum class Release : u8 {
 // title's function runs, so before the range can be handed out again.
 void released(Windows windows, usize title, usize size, Release how);
 
+// Diagnostics: the frame lines (finals::report calls it): the final ranges
+// made, ended and passed over by the copies, the reads inside them and the
+// check, per frame, with the placements and releases told.
+void report(f64 frames);
+
 struct StreamedHooks {
   // pieces::filled(memory, len) (null: nothing).
   void (*pieces_filled)(usize memory, usize len) = nullptr;

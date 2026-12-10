@@ -19,7 +19,10 @@
 // final there before they are made (written).
 //
 // The release's diagnostics builds count all of it and check the title's
-// statement; those parts are not in the release build and not here.
+// statement (finals.rs's `view_bound`, `Reader`, `reading`, `read`, `counts`,
+// `check`, `report`): here built always and kept when `diagnostics()` (in
+// LARP_DIAGNOSTICS builds, or as the tests set it). What they ask of
+// writers.rs, host.rs, frame.rs and wcheap.rs goes through `FinalsDiagHooks`.
 #pragma once
 
 #include <array>
@@ -29,6 +32,8 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -44,6 +49,23 @@ enum class Class : u8 {
   WcHeap = 1,
 };
 
+inline constexpr usize kClasses = 2;
+
+// The title's frames above an event, nearest first (writers.rs's DEPTH).
+using Chain = std::array<u64, 6>;
+
+// Diagnostics: a final range's checksum and what the check did with it.
+struct CheckState {
+  std::mutex lock;
+  // Taken at the range's first copy: none not yet, an empty one its bytes
+  // could not be read.
+  std::optional<std::optional<u64>> sum;
+  // The frame (plus one) it was last checksummed again in.
+  std::atomic<u64> frame{0};
+  // Its difference was said.
+  std::atomic<bool> said{false};
+};
+
 // A final range: title addresses [start, end) (for a streamed chunk the
 // address the GPU is given).
 struct Final {
@@ -56,6 +78,12 @@ struct Final {
   // window A; a write-combined buffer's memory (its allocation, which a
   // release names).
   usize origin = 0;
+  // Diagnostics: which title event made it final, the title's frames above
+  // that event (with the class's check switch), and the check's state (none
+  // outside diagnostics).
+  const char* how = "";
+  Chain chain{};
+  std::shared_ptr<CheckState> check;
 };
 using FinalRef = std::shared_ptr<const Final>;
 using Range = std::pair<usize, usize>;
@@ -125,6 +153,108 @@ enum class Path : u8 {
   // A root view taken by the engine's size.
   BySize,
 };
+
+// ---- Diagnostics ----
+
+// What the diagnostics ask of modules not here; null: not there.
+struct FinalsDiagHooks {
+  // writers::title_chain (null: no frames).
+  Chain (*title_chain)() = nullptr;
+  // host::read_into: `into.size()` bytes of title memory at `from`, read as a
+  // copy reads them (false: a page cannot be read; null: none can).
+  bool (*read_into)(usize from, std::span<u8> into) = nullptr;
+  // frame::current (null: it).
+  u64 (*frame)() = nullptr;
+  // wcheap::ended_by_us: a final range of the heap ended by a write of ours.
+  void (*wcheap_ended_by_us)(const Final& f) = nullptr;
+  // wcheap::report: the heap's frame lines.
+  void (*wcheap_report)(f64 frames) = nullptr;
+};
+void set_finals_diag_hooks(const FinalsDiagHooks& hooks) noexcept;
+
+// Whether the diagnostics are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+
+// A root view bound with the engine's size, [at, at + len): counted as lying
+// in one streamed chunk's final range, partly in such ranges, or in none.
+void view_bound(usize at, usize len);
+
+// Who reads title memory, as the reader says just before the read; the reads
+// inside final ranges are counted by it.
+enum class Reader : u8 {
+  Other = 0,  // nothing said: fills of list memory, descriptors, compares and checks of ours
+  Refresh,    // a buffer's refresh as before (pages never copied, said written, not watched)
+  BySize,     // a root view taken by the engine's size
+  Once,       // a final range's one copy
+  Check,      // the check's checksums
+};
+inline constexpr usize kReaders = 5;
+// The next read of title memory on this thread is made by `reader`.
+void reading(Reader reader) noexcept;
+// Title memory [from, from + len) was read (regions::read_any, which every
+// read goes through): its bytes inside final ranges are counted by the reader,
+// per class.
+void read(usize from, usize len);
+
+// The counts per class, taken by the classes' reports.
+namespace counts {
+inline constexpr usize kEnds = 8;
+// Ranges made final, and their bytes.
+inline constexpr usize MADE = 0;
+inline constexpr usize MADE_BYTES = 1;
+// By `Ended`.
+inline constexpr usize ENDED = 2;
+inline constexpr usize REMAPS = ENDED + kEnds;
+// By `Path` (two): pieces passed over, their bytes, refreshes passed over
+// whole (nothing asked, nothing copied); uploads and their bytes.
+inline constexpr usize SKIPS = REMAPS + 1;
+inline constexpr usize SKIP_BYTES = SKIPS + 2;
+inline constexpr usize SKIPPED_WHOLE = SKIP_BYTES + 2;
+inline constexpr usize UPLOADS = SKIPPED_WHOLE + 2;
+inline constexpr usize UPLOAD_BYTES = UPLOADS + 2;
+inline constexpr usize VIEWS_INSIDE = UPLOAD_BYTES + 2;
+inline constexpr usize VIEWS_PARTLY = VIEWS_INSIDE + 1;
+inline constexpr usize VIEWS_OUTSIDE = VIEWS_PARTLY + 1;
+// Bytes read inside final ranges, by `Reader`.
+inline constexpr usize READ_INSIDE = VIEWS_OUTSIDE + 1;
+inline constexpr usize CHECKS = READ_INSIDE + kReaders;
+inline constexpr usize CHECK_BYTES = CHECKS + 1;
+inline constexpr usize N = CHECK_BYTES + 1;
+// Since the start: ranges ended by copy-backs (final ranges shaders wrote),
+// checked ranges whose title bytes differed, ranges whose bytes could not be
+// read for a checksum.
+inline constexpr usize EVER_COPIED_BACK = 0;
+inline constexpr usize EVER_CHANGED = 1;
+inline constexpr usize EVER_UNREADABLE = 2;
+
+void add(Class cls, usize what, u64 n) noexcept;
+// The counts since the last take.
+[[nodiscard]] std::array<u64, N> take(Class cls) noexcept;
+// Final ranges now and their bytes.
+[[nodiscard]] std::pair<u64, u64> now(Class cls) noexcept;
+[[nodiscard]] u64 ever(Class cls, usize what) noexcept;
+void skipped(Class cls, Path path, usize bytes, bool whole) noexcept;
+void uploaded(Class cls, Path path, usize bytes) noexcept;
+}  // namespace counts
+
+// The class's check switch (LARP_STREAMED_FINAL_CHECK=1,
+// LARP_WCHEAP_FINAL_CHECK=1): whether the title's bytes of final ranges stay
+// what their first copy took.
+namespace check {
+[[nodiscard]] bool on(Class cls);
+// A copy took part of `f` from title memory: its checksum is taken if it has
+// none.
+void taken(const Final& f);
+// A copy passed over part of `f`: once a frame, its title bytes are
+// checksummed again and held against the first.
+void passed(const Final& f);
+// `f`'s title bytes are checksummed again and held against the first
+// (`found`: at what).
+void again(const Final& f, std::string_view found);
+}  // namespace check
+
+// The frame lines of each class (streamed's, then wcheap's).
+void report(f64 frames);
 
 namespace detail {
 
@@ -203,6 +333,10 @@ struct Plan {
   std::vector<Range> plain;
   // The parts of final ranges the copy does not hold at their generation.
   std::vector<std::pair<Range, FinalRef>> upload;
+  // Diagnostics: the bytes of each class passed over (held at their
+  // generation), and the ranges passed over in part.
+  std::array<usize, kClasses> skipped{};
+  std::vector<FinalRef> passed;
 };
 // refresh's first half over the final ranges `finals` that meet [from, to)
 // (in address order): `held` loses its entries of ranges no longer final
@@ -210,6 +344,19 @@ struct Plan {
 [[nodiscard]] Plan plan(Held& held, const std::vector<FinalRef>& finals, usize from, usize to);
 // The final ranges meeting [from, to); none: no final range does.
 [[nodiscard]] std::vector<FinalRef> meeting(usize from, usize to);
+// refresh's diagnostics after its copies.
+void refreshed(const Plan& p, const std::vector<FinalRef>& finals, Path path);
+
+// Tests and refdiff: keep the diagnostics or not, a class's check switch (none:
+// the environment decides), where their lines go (null: the log), and the
+// counts back to the start.
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_check(Class cls, std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics() noexcept;
+// A line of the diagnostics (at Debug), to the sink if one is set (streamed's
+// report says its lines through it).
+void emit_line(std::string_view line);
 
 }  // namespace detail
 
@@ -221,17 +368,23 @@ struct Plan {
 // for the caller to bring up to date as before, and what `copy` returned in
 // all. None if no final range meets [from, to): nothing was done.
 template <class Copy>
-[[nodiscard]] std::optional<std::pair<std::vector<Range>, usize>> refresh(Held& held, usize from, usize to, Path,
+[[nodiscard]] std::optional<std::pair<std::vector<Range>, usize>> refresh(Held& held, usize from, usize to, Path path,
                                                                           Copy&& copy) {
   if (!touches(from, to)) return std::nullopt;
   const std::vector<FinalRef> finals = detail::meeting(from, to);
   if (finals.empty()) return std::nullopt;
   detail::Plan p = detail::plan(held, finals, from, to);
+  const bool diag = diagnostics();
   usize copied = 0;
   for (const auto& [part, f] : p.upload) {
     copied += copy(part.first, part.second);
     held.mark(*f, part.first, part.second);
+    if (diag) {
+      counts::uploaded(f->cls, path, part.second - part.first);
+      check::taken(*f);
+    }
   }
+  if (diag) detail::refreshed(p, finals, path);
   return std::pair(std::move(p.plain), copied);
 }
 

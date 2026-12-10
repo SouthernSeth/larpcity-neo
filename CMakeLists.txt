@@ -702,6 +702,7 @@ if(LARP_TESTS)
     tests/unit/gpu/ffx_test.cpp
     )  # larp_unit: presentation
   target_sources(larp_unit PRIVATE tests/unit/gpu/finals_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/finals_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/pager_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/poolheap_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/heapfeed_test.cpp)
@@ -1572,6 +1573,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # finals.rs's and streamed.rs's diagnostics: the counts per class, the readers, the check and streamed's report
+  # (tools/refdiff_gpu_finals_diag.cpp; refdiff-rs runs the two files as they are).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_finals_diag.cpp)
+  add_test(NAME refdiff_gpu_finals_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-finals-diag -DARGS=300
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_finals_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_finals_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)

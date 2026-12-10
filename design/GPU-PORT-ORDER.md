@@ -163,3 +163,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `finals`' and `streamed`'s diagnostics (`gpu/finals.h`, `gpu/streamed.h`): the counts per class (ranges
+  made and ended by reason, remaps, pieces passed over and copied once by path, root views bound, the reads
+  inside final ranges by reader), the readers (`reading`, `read`; `regions::why` and `read_any` say and count
+  them), the check (`LARP_STREAMED_FINAL_CHECK`, `LARP_WCHEAP_FINAL_CHECK`) and streamed's `report`. Built
+  always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); writers.rs's chain, `host::read_into`,
+  `frame::current` and wcheap's `ended_by_us` and `report` go through `FinalsDiagHooks`.
+  `refdiff_gpu_finals_diag` compares them with finals.rs and streamed.rs as they are.

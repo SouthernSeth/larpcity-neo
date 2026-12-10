@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "larp/core/log.h"
+#include "larp/gpu/finals.h"
 #include "larp/gpu/frame.h"
 
 namespace larp::gpu::regions {
@@ -760,6 +761,10 @@ void refreshed(usize from, usize len, u64 us) {
 void read(usize from, usize to) { count(from, to, kReads, kRead); }
 
 void why(usize from, usize to, Why reason) {
+  if (finals::diagnostics())
+    finals::reading(reason == Why::BySize  ? finals::Reader::BySize
+                    : reason == Why::Final ? finals::Reader::Once
+                                           : finals::Reader::Refresh);
   const std::shared_lock guard(g_regions_lock);
   usize at = from;
   while (at < to) {
@@ -771,7 +776,10 @@ void why(usize from, usize to, Why reason) {
 }
 
 void asked(usize from, u64 us) { add_at(from, kAskUs, us); }
-void read_any(usize from, usize len) { count(from, from + len, kAllReads, kAllRead); }
+void read_any(usize from, usize len) {
+  count(from, from + len, kAllReads, kAllRead);
+  finals::read(from, len);
+}
 
 void compared(usize from, usize len, usize written) {
   count(from, from + len, kCompares, kCompared);
