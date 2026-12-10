@@ -1,7 +1,9 @@
 // indirect.rs with D3D12 and the layer's modules (gpu-mods-a-1): the clamp
 // made once (clamp, make, make_from, root_signature; own_pipeline), the
 // templates of gpu/indirect.h over the host list's commands, budget and
-// indirect slot and barriers::wait, and install(). See gpu/indirect.h.
+// indirect slot and barriers::wait, and install(); with diagnostics,
+// record_check (HostList::note_op through IndirectHooks). See
+// gpu/indirect.h.
 #include "larp/gpu/indirect.h"
 
 #include <format>
@@ -169,6 +171,9 @@ struct Real {
     return list->indirect_slot(bytes);
   }
   static void wait_clamp_after(const list::HostList* list) { barriers::wait(list, list::Wait::ClampAfter); }
+  static void note_op(const list::HostList* list, const std::function<std::string()>& line) {
+    if (const auto f = indirect_hooks().host_list_note_op) f(list, line);
+  }
 };
 
 }  // namespace
@@ -177,6 +182,11 @@ std::optional<std::pair<ID3D12Resource*, u64>> bound_split(const list::HostList*
                                                            u64 src_offset) {
   Real a;
   return bound_split_by(a, list, src, src_offset);
+}
+
+bool record_check(const list::HostList* list, ID3D12Resource* src, u64 src_offset, u32 tag) {
+  Real a;
+  return record_check_by(a, list, src, src_offset, tag);
 }
 
 ID3D12PipelineState* own_pipeline() {

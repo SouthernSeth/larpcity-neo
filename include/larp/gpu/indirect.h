@@ -19,13 +19,24 @@
 // the barrier after), so the refdiff runs the same code with stand-ins;
 // indirect_win.cpp instantiates them with D3D12 and the layer's modules.
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (CHECK,
-// record_check, EXEMPT_ASKED, the copystat count of record_passes).
+// What the Rust builds only with its `diagnostics` feature is built always and
+// kept when `diagnostics()` (LARP_DIAGNOSTICS builds, or as the tests set it):
+// record_check (one group of the clamp in its check mode, kCheck, before the
+// execution of a record a program executes as made), EXEMPT_ASKED (what the
+// check found, which host.rs's budget step adds to and draw.rs's report takes)
+// and record_passes' count of clamps (copystat::add(IndirectBounded, 1)). What
+// they ask of modules not ported yet (copystat, HostList::note_op) goes through
+// IndirectHooks. Not here: the callers' diagnostics (draw.rs's call of
+// record_check and its report of EXEMPT_ASKED, host.rs's budget words 7 to 9
+// added to it), for their modules' ports to wire in.
 #pragma once
 
 #include <array>
+#include <atomic>
+#include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -45,8 +56,10 @@ namespace larp::gpu::indirect {
 inline constexpr u32 kSplit = 2;
 inline constexpr u32 kPart = 65'535;
 inline constexpr u64 kPartBytes = 12;
-// Bits of the clamp's `has_count`: one dispatch in parts.
+// Bits of the clamp's `has_count`: one dispatch in parts; the check of a
+// record executed as made (record_check, diagnostics).
 inline constexpr u32 kInParts = 4;
+inline constexpr u32 kCheck = 8;
 
 // Why an indirect dispatch of a program with a group base is executed as the
 // title made it, not in parts (bounded).
@@ -84,6 +97,38 @@ namespace detail {
 [[nodiscard]] std::span<const std::pair<std::string_view, Bound>> bounded_table() noexcept;
 }  // namespace detail
 
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+
+// What the diagnostics ask of modules not ported yet; null: not there (not
+// counted, no line).
+struct IndirectHooks {
+  // copystat::add(C::IndirectBounded, n): clamps recorded.
+  void (*copystat_indirect_bounded)(u64 n) = nullptr;
+  // HostList::note_op: a line of the captured frame's listing, made only when
+  // the capture takes it.
+  void (*host_list_note_op)(const list::HostList* list, const std::function<std::string()>& line) = nullptr;
+};
+void set_indirect_hooks(const IndirectHooks& hooks) noexcept;
+[[nodiscard]] IndirectHooks indirect_hooks() noexcept;
+
+// EXEMPT_ASKED: from the budget words of a list's last run (word 7: exempt
+// records that asked more than kPart groups in a dimension; word 8: the
+// largest x one asked; word 9: the tag of a program one of them was of, its
+// hash's first eight digits), since the last report. host.rs's budget step
+// adds to it and draw.rs's report takes it, both with diagnostics.
+[[nodiscard]] std::array<std::atomic<u64>, 3>& exempt_asked() noexcept;
+
+namespace detail {
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides).
+void set_diagnostics(std::optional<bool> on) noexcept;
+// record_passes' count: copystat::add(IndirectBounded, 1), with diagnostics.
+void count_bounded() noexcept;
+}  // namespace detail
+
 using Constants = std::array<u32, 6>;
 
 // One pass of the clamp: source, count (or table) and destination GPU
@@ -101,6 +146,8 @@ struct Pass {
 // the first pass with records; a pass of none is skipped.
 template <class A, class C, class L>
 void record_passes_by(A& a, const C& c, L l, u64 budget, std::span<const Pass> passes) {
+  // Diagnostics: counted.
+  detail::count_bounded();
   bool bound = false;
   for (const Pass& p : passes) {
     if (p.records == 0) continue;
@@ -201,12 +248,58 @@ template <class A, class LI, class R>
   return slot;
 }
 
+// record_check (diagnostics): in `list`, before the execution of the record
+// at (`src`, `src_offset`) of a program bounded exempts, one group of the
+// clamp's pipeline that reads the record and notes in the list's budget words
+// whether a dimension passes kPart (word 7), the largest x (word 8) and `tag`
+// (word 9). It writes no record and charges no budget: no barrier after it.
+// Replaces the list's compute root signature and pipeline (callers bind theirs
+// after). False, with nothing recorded, without diagnostics or if the record,
+// the clamp or the budget is not there or not aligned. `a` asks as for
+// bound_split, and note_op(list, line).
+template <class A, class LI, class R>
+[[nodiscard]] bool record_check_by(A& a, LI list, R src, u64 src_offset, u32 tag) {
+  if (!diagnostics()) return false;
+  const auto bytes = validate_layout({2, 12, 1}, src_offset, std::nullopt);
+  if (!bytes) return false;
+  // Both asked before either is looked at (the Rust's tuple).
+  const auto* c = a.clamp();
+  const std::optional<u64> budget = a.budget(list);
+  if (c == nullptr || !budget) return false;
+  const u64 base = a.gpu(src);
+  // Past u32, the record's own address (wrapping, as the Rust's release build adds).
+  u64 src_gpu = base + src_offset;
+  u32 args_offset = 0;
+  if (src_offset <= ~u64{0} - *bytes && src_offset + *bytes <= 0xFFFF'FFFFull) {
+    src_gpu = base;
+    args_offset = static_cast<u32>(src_offset);
+  }
+  if (src_gpu % 4 != 0 || *budget % 4 != 0) return false;
+  a.note_op(list, std::function<std::string()>([] {
+              return std::string("check (ours, the group counts of a record executed as made by its count's bound)");
+            }));
+  const Constants constants{2, 12, 1, args_offset, kCheck, tag};
+  auto l = a.commands(list);
+  a.set_root_signature(l, *c);
+  a.set_pipeline(l, *c);
+  a.root_uav(l, 4, *budget);
+  a.root_constants(l, constants);
+  a.root_srv(l, 1, src_gpu);
+  a.root_srv(l, 2, src_gpu);
+  // Not written in the check mode.
+  a.root_uav(l, 3, *budget);
+  a.dispatch(l, 1);
+  return true;
+}
+
 // ---- with D3D12 and the layer's modules (indirect_win.cpp) ----
 
 // bound_split on a host list: the list's scratch buffer (borrowed: the list
 // holds it) and the offset of the records.
 [[nodiscard]] std::optional<std::pair<ID3D12Resource*, u64>> bound_split(const list::HostList* list,
                                                                          ID3D12Resource* src, u64 src_offset);
+// record_check on a host list (diagnostics).
+[[nodiscard]] bool record_check(const list::HostList* list, ID3D12Resource* src, u64 src_offset, u32 tag);
 // The clamp's pipeline, made at the first ask (null: it could not be made,
 // said once). Borrowed: the clamp lives for the process.
 [[nodiscard]] ID3D12PipelineState* own_pipeline();

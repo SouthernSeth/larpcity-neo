@@ -659,7 +659,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_show_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_window_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_gone_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/indirect_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/indirect_test.cpp tests/unit/gpu/indirect_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/safecopy_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_alias_test.cpp)
@@ -1301,6 +1301,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_indirect COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-indirect -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_indirect_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_indirect_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # indirect.rs's diagnostics: record_check and record_passes' count (tools/refdiff_gpu_indirect_diag.cpp;
+  # refdiff-rs runs indirect.rs as it is), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_indirect_diag.cpp)
+  add_test(NAME refdiff_gpu_indirect_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-indirect-diag -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_indirect_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_indirect_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # bvh.rs's packed index lengths, structure views, arena entries and hooks (tools/refdiff_gpu_bvh.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_bvh.cpp)

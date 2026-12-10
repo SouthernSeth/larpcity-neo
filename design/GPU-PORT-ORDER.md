@@ -163,3 +163,9 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `indirect`'s diagnostics (`gpu/indirect.h`): `record_check` (one group of the clamp in its check mode,
+  `kCheck`, that notes in the list's budget words whether a record executed as made asks more than `kPart`
+  groups in a dimension), `EXEMPT_ASKED` (`exempt_asked`) and `record_passes`' count of clamps. Built always
+  and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); `copystat::add` and `HostList::note_op` go through
+  `IndirectHooks`. Not here: the callers' parts (draw's call and report, host's budget words 7 to 9).
+  `refdiff_gpu_indirect_diag` compares them with indirect.rs as it is.

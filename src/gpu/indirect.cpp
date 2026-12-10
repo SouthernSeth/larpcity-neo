@@ -1,5 +1,5 @@
 // indirect.rs's tables, layouts and the clamp's HLSL (gpu-mods-a-1); see gpu/indirect.h. The tables and the
-// source are indirect.rs's, verbatim.
+// source are indirect.rs's, verbatim. Its diagnostics' switch, hooks, EXEMPT_ASKED and record_passes' count.
 #include "larp/gpu/indirect.h"
 
 #include <algorithm>
@@ -147,6 +147,42 @@ std::optional<u64> validate_layout(std::array<u32, 3> spec, u64 src_offset, std:
 namespace detail {
 std::span<const std::string_view> over() noexcept { return kOver; }
 std::span<const std::pair<std::string_view, Bound>> bounded_table() noexcept { return kBounded; }
+}  // namespace detail
+
+// ---- Diagnostics ----
+
+namespace {
+// -1: LARP_DIAGNOSTICS decides; 0, 1: set by the tests.
+std::atomic<int> g_forced{-1};
+IndirectHooks g_hooks;
+}  // namespace
+
+bool diagnostics() noexcept {
+  const int forced = g_forced.load(std::memory_order_relaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
+
+void set_indirect_hooks(const IndirectHooks& hooks) noexcept { g_hooks = hooks; }
+IndirectHooks indirect_hooks() noexcept { return g_hooks; }
+
+std::array<std::atomic<u64>, 3>& exempt_asked() noexcept {
+  static std::array<std::atomic<u64>, 3> asked{};
+  return asked;
+}
+
+namespace detail {
+void set_diagnostics(std::optional<bool> on) noexcept {
+  g_forced.store(on ? (*on ? 1 : 0) : -1, std::memory_order_relaxed);
+}
+
+void count_bounded() noexcept {
+  if (!diagnostics()) return;
+  if (g_hooks.copystat_indirect_bounded != nullptr) g_hooks.copystat_indirect_bounded(1);
+}
 }  // namespace detail
 
 // Written for both compilers D3DCompile may be: Microsoft's and, under Wine,
