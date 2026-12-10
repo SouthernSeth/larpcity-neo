@@ -1,6 +1,6 @@
 // texture.rs with the layer's modules (gpu-mods-a-3): host_written, placed_in_host_written, host_wrote, forget,
-// committed and readable over resource.rs, the kernel and host::read_into; install(). alias is texture_alias.cpp's.
-// See gpu/texture.h.
+// committed and readable over resource.rs, the kernel and host::read_into; the diagnostics' used, unfed_line,
+// title_written and mapped_bytes; install(). alias is texture_alias.cpp's. See gpu/texture.h.
 #include "larp/gpu/texture.h"
 
 #include <cstring>
@@ -9,6 +9,7 @@
 
 #include "larp/core/log.h"
 #include "larp/gpu/draw.h"
+#include "larp/gpu/frame.h"
 #include "larp/gpu/host_memory.h"
 #include "larp/gpu/list.h"
 
@@ -17,6 +18,8 @@
 #endif
 #include <windows.h>
 #include <psapi.h>
+
+#include <d3d12.h>
 
 namespace larp::gpu::texture {
 
@@ -47,6 +50,18 @@ struct Real {
                          address, address - at, desc[4], desc[6], desc[7], desc[8], at, d.bytes, d.width, d.height,
                          d.layers_levels, d.format));
   }
+  // used's: texevents' and resource's (describe_at) through TextureHooks.
+  bool serves(This resource) {
+    const auto f = texture_hooks().texevents_serves;
+    return f != nullptr && f(resource);
+  }
+  bool host_wrote(This resource) { return resource::host_wrote(resource); }
+  u64 frame() { return gpu::frame::current(); }
+  std::string describe_at(u64 address, This viewed) {
+    const auto f = texture_hooks().resource_describe_at;
+    return f != nullptr ? f(address, std::optional<This>(viewed)) : std::string();
+  }
+  void line(const std::string& text) { detail::emit(text); }
 };
 
 // What readable asks of the kernel: QueryWorkingSetEx (the state of each page asked about, no walk; not
@@ -86,6 +101,23 @@ void forget(usize resource) { forget_by(held(), resource); }
 bool committed(const u8* at, usize len) {
   Pages a;
   return committed_by(a, at, len);
+}
+
+void used(This resource) {
+  Real a;
+  used_by(a, held(), resource);
+}
+
+void unfed_line(f64 frames) {
+  Real a;
+  unfed_line_by(a, held(), frames);
+}
+
+bool title_written(ID3D12Resource* texture) { return title_written_flags(static_cast<u32>(texture->GetDesc().Flags)); }
+
+u64 mapped_bytes(const u8* at, usize len) {
+  Pages a;
+  return mapped_bytes_by(a, at, len);
 }
 
 void install() noexcept {

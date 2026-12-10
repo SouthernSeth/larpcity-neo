@@ -1,9 +1,12 @@
-// texture.rs's alias (gpu-mods-a-4) over an AliasCalls table: the decision and the order of the commands it records.
-// The real calls are texture_alias_win.cpp's. See gpu/texture.h.
+// texture.rs's alias (gpu-mods-a-4) over an AliasCalls table: the decision, the order of the commands it records and
+// its diagnostics (the ops line, the timing run's note). The real calls are texture_alias_win.cpp's. See gpu/texture.h.
 #include <atomic>
 #include <format>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "larp/gpu/formats.h"
@@ -47,6 +50,11 @@ void set_alias_calls(const AliasCalls& c) noexcept {
   take(merged.barrier, c.barrier);
   take(merged.copy, c.copy);
   take(merged.keep, c.keep);
+  take(merged.host_list_note_op, c.host_list_note_op);
+  take(merged.host_timing_run, c.host_timing_run);
+  take(merged.copystat_where_wanted, c.copystat_where_wanted);
+  take(merged.copystat_where_note, c.copystat_where_note);
+  take(merged.host_heap_kind, c.host_heap_kind);
   // The tables set stay for the process (a few per test run).
   g_calls.store(new AliasCalls(merged), std::memory_order_release);
 }
@@ -97,6 +105,33 @@ std::shared_ptr<Through> through_for(const AliasCalls& c, Held& h, usize placed,
   return through;
 }
 
+// Diagnostics: alias's ops line, and for the timing run's slowest programs what this copy moves.
+void note(const AliasCalls& c, const list::HostList* list, usize placed, usize source, const Through& through,
+          ID3D12Resource* to, ID3D12Resource* from, bool first) {
+  if (c.host_list_note_op != nullptr)
+    c.host_list_note_op(list, [&] { return std::format("alias copy of {:#x} into {:#x}", source, placed); });
+  if (c.host_timing_run == nullptr || !c.host_timing_run() || c.copystat_where_wanted == nullptr) return;
+  std::optional<std::string> key = c.copystat_where_wanted("alias copy");
+  if (!key) return;
+  const auto heap = [&](ID3D12Resource* t) {
+    return c.host_heap_kind != nullptr ? c.host_heap_kind(t) : std::string();
+  };
+  const auto side = [&](ID3D12Resource* t) {
+    const resource::ResourceDesc d = c.desc(t);
+    return std::format("{}x{}x{} mips {} f{} {}", d.width, d.height, d.depth_or_array_size, d.mip_levels,
+                       static_cast<i32>(d.format), heap(t));
+  };
+  const u64 bytes = c.desc(through.buffer).width;
+  const std::string of_from = side(from);
+  const std::string of_buffer = heap(through.buffer);
+  const std::string of_to = side(to);
+  std::string text = std::format(
+      "from {:#x} ({}) through a buffer of {:#x} bytes ({}) into {:#x} ({}): two texture copies of {} parts, {}",
+      source, of_from, bytes, of_buffer, placed, of_to, through.parts.size(),
+      first ? "the list's first read of the view" : "the source was used another way since the last copy");
+  if (c.copystat_where_note != nullptr) c.copystat_where_note(std::move(*key), std::move(text));
+}
+
 }  // namespace
 
 bool alias_with(const AliasCalls& c, Held& h, const list::HostList* list, usize placed, usize source) {
@@ -119,6 +154,7 @@ bool alias_with(const AliasCalls& c, Held& h, const list::HostList* list, usize 
   };
   const auto rows = [&](const Footprint& row) { return CopyPlace{through->buffer, true, 0, row}; };
   if (c.formatviews_copies != nullptr) c.formatviews_copies();
+  if (diagnostics()) note(c, list, placed, source, *through, to, from, first);
   // The buffer is as big as the footprints and rests in the common state between copies.
   c.barrier(list, through->buffer, kStateCommon, kStateCopyDest);
   for (usize index = 0; index < through->parts.size(); ++index)

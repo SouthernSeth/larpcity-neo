@@ -1687,6 +1687,8 @@ int gpu_safecopy_run(int argc, char** argv);
 int gpu_texture_run(int argc, char** argv);
 // tools/refdiff_gpu_texture_alias.cpp: texture.rs's alias; -1 where the mode is not its.
 int gpu_texture_alias_run(int argc, char** argv);
+// tools/refdiff_gpu_texture_diag.cpp: texture.rs's diagnostics; -1 where the mode is not its.
+int gpu_texture_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_fillclose.cpp: fillclose.rs's AtClose; -1 where the mode is not its.
 int gpu_fillclose_run(int argc, char** argv);
 // tools/refdiff_gpu_formatviews.cpp: formatviews.rs; -1 where the mode is not its.
@@ -1859,6 +1861,7 @@ int gpu_run(int argc, char** argv) {
   if (const int safecopy_a2 = gpu_safecopy_run(argc, argv); safecopy_a2 >= 0) return safecopy_a2;
   if (const int texture_a3 = gpu_texture_run(argc, argv); texture_a3 >= 0) return texture_a3;
   if (const int alias_a4 = gpu_texture_alias_run(argc, argv); alias_a4 >= 0) return alias_a4;
+  if (const int texture_diag = gpu_texture_diag_run(argc, argv); texture_diag >= 0) return texture_diag;
   if (const int fillclose_a5 = gpu_fillclose_run(argc, argv); fillclose_a5 >= 0) return fillclose_a5;
   if (const int formatviews_a6 = gpu_formatviews_run(argc, argv); formatviews_a6 >= 0) return formatviews_a6;
   if (const int shader_replace_d1 = gpu_shader_replace_run(argc, argv); shader_replace_d1 >= 0) return shader_replace_d1;

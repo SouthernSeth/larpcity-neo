@@ -290,7 +290,8 @@ target_sources(larp_gpu PRIVATE src/gpu/safecopy.cpp $<$<PLATFORM_ID:Windows>:sr
   $<$<PLATFORM_ID:Windows>:src/gpu/safecopy_read.asm>)
 # texture.rs (gpu-mods-a-3): what the host writes into the title's textures, and whether title memory is there.
 target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/texture_win.cpp>
-  $<$<PLATFORM_ID:Windows>:src/gpu/texture_alias.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/texture_alias_win.cpp>)
+  $<$<PLATFORM_ID:Windows>:src/gpu/texture_alias.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/texture_alias_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/texture_diag.cpp>)
 # fillclose.rs (gpu-mods-a-5): fills of table constant views done at the list's close.
 target_sources(larp_gpu PRIVATE src/gpu/fillclose.cpp)
 # formatviews.rs (gpu-mods-a-6): views of a texture in another format.
@@ -663,6 +664,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/safecopy_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_alias_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/texture_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/fillclose_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/formatviews_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_test.cpp)
@@ -1398,6 +1400,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_texture COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-texture -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_texture_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_texture_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # texture.rs's diagnostics: used, unfed_line, title_written, mapped_bytes and alias's ops line and timing note
+  # (tools/refdiff_gpu_texture_diag.cpp; refdiff-rs runs texture.rs as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_texture_diag.cpp)
+  add_test(NAME refdiff_gpu_texture_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-texture-diag -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_texture_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_texture_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # safecopy.rs's read and copy_known (tools/refdiff_gpu_safecopy.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_safecopy.cpp)

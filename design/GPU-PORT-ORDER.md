@@ -163,3 +163,11 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `texture`'s diagnostics (`gpu/texture.h`, `src/gpu/texture_diag.cpp`): the uses of title textures no
+  statement fed and no list wrote (`used`, counted and named once per description, the first 64;
+  `unfed_line`), whether a host texture is the title's to fill (`title_written`), how much of a range of
+  title memory is mapped by 64 KiB block (`mapped_bytes`), and `alias`'s ops line and its note for the
+  timing run's slowest programs. Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`);
+  texevents' `serves` and resource's `describe_at` go through `TextureHooks`, the host list's ops lines,
+  the timing run, copystat and the heaps through `AliasCalls`. `refdiff_gpu_texture_diag` compares them
+  with texture.rs as it is.
