@@ -163,3 +163,11 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `barriers`' diagnostics (`gpu/barriers.h`, `src/gpu/barriers_diag.cpp`): the ops lines of the title's
+  barrier calls (`describe`) and the layer's waits, the marks each host list keeps (its draws by target set,
+  barrier calls, the layouts its title barriers state), the uses of title textures counted by what those
+  barriers said (`used`, `submitted`), the counts of `read`, indirect executions, unordered views and
+  pipeline syncs, and `stats::report`. Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); the
+  host list's number and ops lines and `passes::by` go through `BarriersHooks`. Not ported: the wait before
+  the byte dump's copies (`draw`'s). `refdiff_gpu_barriers_diag` compares them with barriers.rs (its hash
+  maps insertion-ordered, as the report's ties are said here).

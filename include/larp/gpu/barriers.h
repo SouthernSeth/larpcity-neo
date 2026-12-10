@@ -67,13 +67,21 @@
 //
 // The host list's own state (HostList) and host::fail go through
 // BarriersHooks until host.rs is ported; `install()` fills the four barrier
-// entries of ListHooks. Not ported: the `diagnostics`-feature parts (the ops
-// lines, Marks, the report's counts).
+// entries of ListHooks. The `diagnostics`-feature parts (the ops lines, the
+// marks of each host list, the report's counts) are built always and kept
+// when `diagnostics()` (LARP_DIAGNOSTICS builds, or as the tests set it);
+// what they ask of the host list, the capture and `passes` goes through
+// BarriersHooks. Not ported: the wait before the byte dump's copies
+// (LARP_DUMP_DRAW_BYTES, `draw`'s, not here).
 #pragma once
 
 #include <array>
-#include <span>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <source_location>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -257,6 +265,12 @@ class Read {
   // Texture entries whose texture has no host texture (the host refused
   // it): not passed.
   u32 refused = 0;
+  // Diagnostics: what the call's texture entries that name a whole texture
+  // state of its layout, one entry a texture in the title's order (the
+  // resource and the layout its last entry goes to), and the textures of the
+  // entries that name a range (`stated`).
+  std::vector<std::pair<usize, u32>> told;
+  std::vector<usize> ranged_named;
 
   // The kept entries that order execute-indirect after them also order the
   // clamp's read of the record, a compute shader's that stands between them
@@ -386,11 +400,138 @@ struct BarriersHooks {
                             const std::shared_ptr<resource::Twin>& twin, const std::array<u32, 6>& sub) = nullptr;
   // host::fail: ends the run on a host GPU failure (does not return).
   void (*host_fail)(std::string_view what) = nullptr;
+  // Diagnostics: HostList::id (the list's number, new at each reuse), and
+  // HostList::note_op (a line of the captured frame's listing, made only
+  // when the capture takes it); passes::by (a host barrier call of a site).
+  u64 (*host_list_id)(const list::HostList* host_list) = nullptr;
+  void (*host_list_note_op)(const list::HostList* host_list, const std::function<std::string()>& line) = nullptr;
+  void (*passes_by)(usize site) = nullptr;
 };
 void set_barriers_hooks(const BarriersHooks& hooks) noexcept;
 [[nodiscard]] BarriersHooks barriers_hooks() noexcept;
 
 // Puts title_transition, wait, sync_wait and title_groups into ListHooks.
 void install() noexcept;
+
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+
+// `g` in words: "sync A>B access C>D".
+[[nodiscard]] std::string text(const Global& g);
+// The ops line of a title call (count, groups) that `read` read into `read`:
+// each entry in the title's order, then what was kept, and what the host was
+// given (`recorded`).
+[[nodiscard]] std::string describe(u32 count, const u8* groups, const detail::Read& read, std::string_view recorded);
+
+// A command of the title's in `list` uses title texture `resource` in a way
+// that needs host state `wanted`, at `at` in the code: counted by what the
+// title's own barriers said of the texture (`stats::Moved`).
+void used(const list::HostList* list, usize resource, u32 wanted,
+          std::source_location at = std::source_location::current());
+// `list` is submitted, in the title's order: its uses of textures no barrier
+// of its own had named are counted by what the lists before it said.
+void submitted(const list::HostList* list);
+// A host barrier call of site `site` was recorded into `list`.
+void recorded(const list::HostList* list, usize site);
+// A barrier call of no site above was recorded into `list` (the title's
+// legacy barriers): for `epochs` only.
+void other_barrier(const list::HostList* list);
+// A title barrier call with an entry ordering execute-indirect after it, or a
+// sync 0x420, was recorded into `list`.
+void title_ordered_indirect(const list::HostList* list);
+// The barrier calls of any kind recorded into `list` so far, and the title's
+// calls ordering execute-indirect.
+[[nodiscard]] std::pair<u64, u64> epochs(const list::HostList* list);
+// A draw into the target set `targets` (a key of its handles) is recorded
+// into `list`: the barrier calls since the list's last draw into the same set
+// are counted.
+void drawn(const list::HostList* list, u64 targets);
+// What orders the record of an indirect execution of the title's own record.
+struct Execution {
+  enum class Kind : u8 { Bound, Elsewhere, Clamped } kind = Kind::Elsewhere;
+  // Bound: whether a title barrier ordering execute-indirect stands after the
+  // last bind of the record as an unordered access range.
+  bool ordered = false;
+};
+// An indirect execution of the title's record, `first` of its host list.
+void execution(Execution e, bool first);
+// A command binding an unordered access view that a command which may store
+// bound earlier in its host list, with no barrier call between (`indirect`:
+// an indirect execution), counted.
+void unordered(bool indirect);
+// A pipeline sync of the title's: vt+0x418 (`cache`) or vt+0x420, counted and
+// noted.
+void sync_seen(const list::HostList* list, bool cache, u32 flags, u32 control, std::string_view recorded);
+
+namespace stats {
+inline constexpr usize CALLS = 0;
+inline constexpr usize BUFFER_ENTRIES = 1;
+inline constexpr usize TEXTURE_ENTRIES = 2;
+inline constexpr usize PASSED = 3;
+inline constexpr usize DROPPED_BEFORE = 4;
+inline constexpr usize DROPPED_AFTER = 5;
+inline constexpr usize EMPTY_CALLS = 6;
+inline constexpr usize UNKNOWN_GROUPS = 7;
+inline constexpr usize UNKNOWN_VALUES = 8;
+inline constexpr usize CALLS_ORDERING_INDIRECT = 9;
+inline constexpr usize INDIRECT_FIRST = 10;
+inline constexpr usize INDIRECT_BOUND_ORDERED = 11;
+inline constexpr usize INDIRECT_BOUND_OPEN = 12;
+inline constexpr usize INDIRECT_ELSEWHERE = 13;
+inline constexpr usize INDIRECT_CLAMPED = 14;
+inline constexpr usize SITE_TITLE = 15;
+inline constexpr usize SITE_COPY_BEFORE = 16;
+inline constexpr usize SITE_COPY_BETWEEN = 17;
+inline constexpr usize SITE_COPY_AFTER = 18;
+inline constexpr usize SITE_DUMP = 19;
+inline constexpr usize SITE_SYNC = 20;
+inline constexpr usize BETWEEN_DRAWS = 21;
+inline constexpr usize SYNC_418 = 22;
+inline constexpr usize SYNC_420 = 23;
+inline constexpr usize SITE_CLAMP_AFTER = 24;
+inline constexpr usize UNORDERED_INDIRECT = 25;
+inline constexpr usize UNORDERED_OTHER = 26;
+inline constexpr usize ANY_ACCESS = 27;
+inline constexpr usize TEXTURES_PASSED = 28;
+inline constexpr usize TEXTURES_REFUSED = 29;
+inline constexpr usize BRACKETS = 30;
+inline constexpr usize TWINS_IN = 31;
+inline constexpr usize TWINS_OUT = 32;
+inline constexpr usize TWINS_NOT = 33;
+inline constexpr usize kCounters = 34;
+
+void add(usize c, u64 n) noexcept;
+// What the title's barriers said of a texture a command of the title's uses:
+// the last one in the same list left the whole texture in a layout that holds
+// the use, in one that does not, named a range of it; the same three of the
+// lists submitted before; none named it.
+enum class Moved : u8 { Stated, Other, Ranged, EarlierStated, EarlierOther, EarlierRanged, Never };
+// The barrier lines of the diagnostics report, per frame.
+void report(f64 frames);
+}  // namespace stats
+
+namespace detail {
+// The diagnostics' part of `read`: an entry counted by its values, a buffer
+// entry by the object it names, and the call's counts once it is read.
+void note_entry(const Global& g);
+void note_object(usize resource);
+void note_read(const Read& read);
+// The layouts a title call states of its textures, kept for the list.
+void stated(const list::HostList* list, const Read& read);
+// The sync, access and layout names.
+[[nodiscard]] std::string sync_name(u32 sync);
+[[nodiscard]] std::string access_name(u32 access);
+[[nodiscard]] std::string layout_name(u32 layout);
+// The host states a texture in layout `layout` may be used in.
+[[nodiscard]] u32 layout_holds(u32 layout) noexcept;
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), where the report's lines go (null: the log), and everything back
+// to the start.
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics();
+}  // namespace detail
 
 }  // namespace larp::gpu::barriers

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <d3d12.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <format>
 #include <string>
@@ -72,6 +73,7 @@ std::pair<std::vector<Texture>, std::vector<Texture>> bracket(const resource::Ho
     there.push_back(to);
     back.push_back(from);
   }
+  if (diagnostics()) stats::add(stats::BRACKETS, there.size());
   return {std::move(there), std::move(back)};
 }
 
@@ -124,8 +126,13 @@ void read(u32 count, const u8* groups, Read& read) {
   read.says.clear();
   read.twins.clear();
   read.refused = 0;
+  read.told.clear();
+  read.ranged_named.clear();
+  const bool diag = diagnostics();
   if (groups == nullptr || count > kMostGroups) {
+    if (diag) stats::add(stats::UNKNOWN_GROUPS, 1);
     read.keep(kFull);
+    if (diag) note_read(read);
     return;
   }
   // The title passes `count` groups.
@@ -133,6 +140,7 @@ void read(u32 count, const u8* groups, Read& read) {
   for (u32 g = 0; g < count; ++g) {
     const Group& group = all[g];
     if (group.records == nullptr || group.count == 0 || group.count > kMostRecords) {
+      if (diag) stats::add(stats::UNKNOWN_GROUPS, 1);
       read.keep(kFull);
       continue;
     }
@@ -140,18 +148,47 @@ void read(u32 count, const u8* groups, Read& read) {
       case kGroupBuffer: {
         // The group holds `count` buffer barriers.
         const BufferRecord* const records = reinterpret_cast<const BufferRecord*>(group.records);
-        for (u32 i = 0; i < group.count; ++i) read.take(Global{records[i].sync, records[i].access});
+        if (diag) stats::add(stats::BUFFER_ENTRIES, group.count);
+        for (u32 i = 0; i < group.count; ++i) {
+          const Global entry{records[i].sync, records[i].access};
+          if (diag) {
+            note_entry(entry);
+            note_object(records[i].resource);
+          }
+          read.take(entry);
+        }
         break;
       }
       case kGroupTexture: {
         // The group holds `count` texture barriers.
         const TextureRecord* const records = reinterpret_cast<const TextureRecord*>(group.records);
-        for (u32 i = 0; i < group.count; ++i) read.texture(records[i]);
+        if (diag) stats::add(stats::TEXTURE_ENTRIES, group.count);
+        for (u32 i = 0; i < group.count; ++i) {
+          const TextureRecord& r = records[i];
+          if (diag) {
+            note_entry(Global{r.sync, r.access});
+            if (r.sub[1] != 0 || r.sub[0] != 0xffff'ffffu) {
+              read.ranged_named.push_back(r.resource);
+            } else {
+              auto t = std::find_if(read.told.begin(), read.told.end(),
+                                    [&](const auto& told) { return told.first == r.resource; });
+              if (t != read.told.end())
+                t->second = r.layout[1];
+              else
+                read.told.emplace_back(r.resource, r.layout[1]);
+            }
+          }
+          read.texture(r);
+        }
         break;
       }
-      default: read.keep(kFull); break;
+      default:
+        if (diag) stats::add(stats::UNKNOWN_GROUPS, 1);
+        read.keep(kFull);
+        break;
     }
   }
+  if (diag) note_read(read);
 }
 
 void Read::widen() noexcept {
@@ -169,6 +206,7 @@ void Read::host_access() noexcept {
       g.access = {kAccessCommon, kAccessCommon};
       any_access += 1;
     }
+  if (diagnostics()) stats::add(stats::ANY_ACCESS, any_access);
 }
 
 void Read::texture(const TextureRecord& r) {
@@ -216,9 +254,10 @@ void Read::keep(Global g) {
 }
 
 void Read::take(Global g) {
-  if (!g.known())
+  if (!g.known()) {
+    if (diagnostics()) stats::add(stats::UNKNOWN_VALUES, 1);
     keep(kFull);
-  else if (g.sync[0] == kSyncNone)
+  } else if (g.sync[0] == kSyncNone)
     dropped[0] += 1;
   else if (g.sync[1] == kSyncNone)
     dropped[1] += 1;
@@ -231,6 +270,22 @@ void Read::take(Global g) {
 void wait(const list::HostList* host_list, list::Wait wait) {
   noted_barrier(host_list);
   const Global global = detail::wait_global(wait);
+  const usize site = wait == list::Wait::ClampAfter    ? stats::SITE_CLAMP_AFTER
+                     : wait == list::Wait::CopyBefore  ? stats::SITE_COPY_BEFORE
+                     : wait == list::Wait::CopyBetween ? stats::SITE_COPY_BETWEEN
+                                                       : stats::SITE_COPY_AFTER;
+  if (diagnostics()) {
+    if (g_hooks.host_list_note_op != nullptr)
+      g_hooks.host_list_note_op(host_list, [&] {
+        const std::string_view name = wait == list::Wait::ClampAfter    ? "after a clamp"
+                                      : wait == list::Wait::CopyBefore  ? "before a copy on the card"
+                                      : wait == list::Wait::CopyBetween ? "between the copies through a list buffer"
+                                                                        : "after a copy on the card";
+        return std::format("wait (ours, {}): global {}", name, text(global));
+      });
+    recorded(host_list, site);
+    if (g_hooks.passes_by != nullptr) g_hooks.passes_by(site);
+  }
   record(list7_of(host_list), {&global, 1}, {});
 }
 
@@ -239,6 +294,23 @@ bool title_groups(const list::HostList* host_list, u32 count, const u8* groups) 
   detail::read(count, groups, read);
   read.widen();
   read.host_access();
+  const bool diag = diagnostics();
+  if (diag) {
+    if (g_hooks.host_list_note_op != nullptr)
+      g_hooks.host_list_note_op(host_list, [&] {
+        usize twins_in = 0;
+        for (const auto& t : read.twins) twins_in += t.in ? 1 : 0;
+        const std::string recorded_words =
+            read.kept.empty() && read.textures.empty()
+                ? std::string("nothing recorded")
+                : std::format(
+                      "one Barrier call of {} global and {} texture barriers ({} twins given their depth "
+                      "textures, {} depth textures their twins)",
+                      read.kept.size(), read.textures.size(), twins_in, read.twins.size() - twins_in);
+        return describe(count, groups, read, recorded_words);
+      });
+    detail::stated(host_list, read);
+  }
   for (usize i = 0; i < read.textures.size() && i < read.says.size(); ++i) {
     const auto& [at, says] = read.says[i];
     if (g_hooks.host_list_stated != nullptr)
@@ -249,7 +321,9 @@ bool title_groups(const list::HostList* host_list, u32 count, const u8* groups) 
       g_hooks.host_list_twin_out(host_list, read.copies[t.at], t.twin, t.sub);
   if (!(read.kept.empty() && read.textures.empty())) {
     if (!read.kept.empty()) noted_barrier(host_list);
+    if (diag && g_hooks.passes_by != nullptr) g_hooks.passes_by(stats::SITE_TITLE);
     record(list7_of(host_list), read.kept, read.textures);
+    if (diag) recorded(host_list, stats::SITE_TITLE);
   }
   for (const auto& t : read.twins)
     if (t.in && g_hooks.host_list_twin_in != nullptr) g_hooks.host_list_twin_in(host_list, read.copies[t.at], t.twin, t.sub);
@@ -274,7 +348,10 @@ void title_transition(const list::HostList* host_list, usize resource, u32 subre
 
 void sync_wait(const list::HostList* host_list) {
   noted_barrier(host_list);
+  const bool diag = diagnostics();
+  if (diag && g_hooks.passes_by != nullptr) g_hooks.passes_by(stats::SITE_SYNC);
   record(list7_of(host_list), {&kFull, 1}, {});
+  if (diag) recorded(host_list, stats::SITE_SYNC);
 }
 
 i32 sync_on(ID3D12GraphicsCommandList* list) {
