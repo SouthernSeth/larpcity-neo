@@ -21,12 +21,13 @@
 // D3D12 calls on the list's command list.
 //
 // Not ported: what only the Rust's `diagnostics` feature builds (the quad
-// counters, the views' keys, the frame's trace, the input counts, the sweep's
-// findings, `count_view`).
+// counters, the frame's trace, the input counts, the sweep's findings,
+// `count_view`), but for the views' keys and what draw_diag.h ports.
 #pragma once
 
 #include <array>
 #include <atomic>
+#include <expected>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -34,6 +35,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <span>
 #include <tuple>
 #include <unordered_map>
@@ -44,6 +46,7 @@
 #include "larp/core/base.h"
 #include "larp/gpu/descriptor.h"
 #include "larp/gpu/descriptor_stage.h"
+#include "larp/gpu/indirect.h"
 #include "larp/gpu/list.h"
 
 struct ID3D12Resource;
@@ -56,6 +59,10 @@ struct Shadow;
 }
 namespace larp::gpu::pipeline {
 struct HostPipeline;
+struct Stage;
+}  // namespace larp::gpu::pipeline
+namespace larp::gpu::capture {
+struct Follow;
 }
 namespace larp::shader {
 enum class RootType : u32;
@@ -171,6 +178,94 @@ struct MemoryReady {
 };
 
 struct State;
+
+// ---- What the diagnostics keep and hand on (draw_diag.h) ----
+
+// An unordered access view a command binds, as State's note_views tells them
+// apart (draw.rs's ViewKey): title memory [a, b) (Range), or a texture by the
+// title's resource, a placed one by its memory's address (Texture, in `a`).
+struct ViewKey {
+  enum class Kind : u8 { Range, Texture };
+  Kind kind = Kind::Range;
+  u64 a = 0;
+  u64 b = 0;
+  [[nodiscard]] static ViewKey range(u64 start, u64 end) noexcept { return {Kind::Range, start, end}; }
+  [[nodiscard]] static ViewKey texture(usize resource) noexcept { return {Kind::Texture, resource, 0}; }
+  // Whether the two name memory in common.
+  [[nodiscard]] bool meets(const ViewKey& other) const noexcept {
+    if (kind != other.kind) return false;
+    if (kind == Kind::Range) return a < other.b && other.a < b;
+    return a == other.a;
+  }
+  friend bool operator==(const ViewKey&, const ViewKey&) = default;
+};
+// A view bound in a host list (draw.rs's Bound): the title's barrier calls
+// ordering execute-indirect recorded into the list before its last bind,
+// and the barrier calls of any kind before its last bind by a command that
+// may store, if one did (barriers.rs's epochs).
+struct ViewBound {
+  ViewKey key;
+  u64 ordering = 0;
+  std::optional<u64> stored;
+};
+// The unordered access views bound in one host list (its number, HostList's
+// id), whether an indirect execution of the title's record was recorded into
+// it, and the keys of the command in hand (draw.rs's Views).
+struct Views {
+  u64 list = 0;
+  std::vector<ViewBound> bound;
+  bool indirect = false;
+  std::vector<ViewKey> keys;
+  // host.rs's Reuse.
+  void reuse();
+};
+
+// capture.rs's ByteView: a view State's draw_bytes is to read: its name and
+// kind, the title address and the bytes to read there, what else to say of
+// it, and where the host holds the bytes (buffer, offset, what the buffer
+// is, the bytes of the view's memory it holds from there) or why that is not
+// read.
+template <class Buf>
+struct BasicByteView {
+  struct Host {
+    Buf buffer{};
+    u64 offset = 0;
+    std::string what;
+    u64 left = 0;
+  };
+  std::string label;
+  u64 address = 0;
+  u64 len = 0;
+  std::string note;
+  std::expected<Host, std::string> host;
+};
+using ByteView = BasicByteView<HostRef>;
+// capture.rs's BytesWanted: an entry of LARP_DUMP_DRAW_BYTES, a prefix of a
+// shader hash and the views to follow from it (borrowed: capture keeps them).
+struct BytesWanted {
+  std::string hash;
+  std::vector<const capture::Follow*> follows;
+};
+// barriers.rs's Execution: what orders the record of an indirect execution
+// of the title's own record.
+struct Execution {
+  enum class Kind : u8 { Bound, Elsewhere, Clamped };
+  Kind kind = Kind::Elsewhere;
+  // Bound: whether a title barrier ordering execute-indirect stands after the
+  // last bind of the record as an unordered access range.
+  bool ordered = false;
+};
+// passrec.rs's Named: a view a table of the bound pipeline names (the stage,
+// root parameter, entry and the title's record).
+struct PassNamed {
+  std::string_view stage;
+  u8 slot = 0;
+  u32 entry = 0;
+  descriptor::View view;
+};
+// passrec.rs's Token, what `after` copies of an execution `before` took:
+// opaque here (null: none).
+using PassToken = std::shared_ptr<void>;
 
 // What draw.rs asks of modules not ported yet, and the commands it records.
 // `install_defaults` fills the commands with the D3D12 calls on the host
@@ -373,8 +468,8 @@ struct DrawHooks {
   void (*vertex_buffer_at)(const HostList* list, u32 slot, const VertexView& view) = nullptr;
   // --- gpu-draw-9c: State::execute_indirect ---
   // indirect.rs's bounded(hash): the program bounds its records itself (a
-  // dispatch of it is not clamped in parts). Null: false.
-  bool (*indirect_bounded)(std::string_view hash) = nullptr;
+  // dispatch of it is not clamped in parts), and why. Null: none.
+  std::optional<indirect::Bound> (*indirect_bounded)(std::string_view hash) = nullptr;
   // indirect.rs's bound_split(list, (buffer, offset)): one dispatch record
   // clamped into SPLIT parts in a scratch buffer: where they are. Null:
   // none (the execution is dropped).
@@ -384,6 +479,58 @@ struct DrawHooks {
   // (null: none), count offset).
   void (*execute_indirect)(const HostList* list, const HostRef& signature, u32 max, const HostRef& buffer, u64 at,
                            const HostRef* count, u64 count_offset) = nullptr;
+  // --- diagnostics (draw_diag.h): asked only when diagnostics() ---
+  // pipeline.rs's note_drop(pipeline) (a draw or dispatch of a pipeline
+  // skipped or with no host pipeline, counted by its reason) and
+  // note_why(why) (one dropped for `why`). Null: not counted.
+  void (*pipeline_note_drop)(object::This pipeline) = nullptr;
+  void (*pipeline_note_why)(std::string why) = nullptr;
+  // HostList::note_op: a line of the captured frame's listing (and the
+  // device-removed report's marker), made only when one takes it. Null:
+  // HostList::note_program with the line, as without diagnostics.
+  void (*host_list_note_op)(const HostList* list, const std::function<std::string()>& line) = nullptr;
+  // State::op_text(kind, compute): the listing's text of a draw or dispatch
+  // (draw.rs's own; a later step of the port fills it). Null: program_text.
+  std::string (*op_text)(const State& state, std::string kind, bool compute) = nullptr;
+  // indirect.rs's record_check(list, (buffer, offset), tag): before the
+  // execution of a record a program executes as made, its group counts
+  // checked on the card (it binds a compute pipeline and root of its own).
+  // Null: false, nothing recorded. And EXEMPT_ASKED, what the checks found
+  // (null: read as none).
+  bool (*indirect_record_check)(const HostList* list, const HostRef& buffer, u64 offset, u32 tag) = nullptr;
+  std::array<std::atomic<u64>, 3>* (*indirect_exempt_asked)() = nullptr;
+  // capture.rs: bytes_wanted() (LARP_DUMP_DRAW_BYTES in a frame whose
+  // targets are dumped; null or none: nothing read), last_op() (the number
+  // of the frame's last line of operations; null: 0), draw_bytes(list, op,
+  // stage's hash, notes, views) (null: not read), probe_cells(list, texture)
+  // (the grid of a target's pixels read into a slot; null: none) and
+  // cells_of_draw(op, target, before, after) (null: not noted).
+  const std::vector<BytesWanted>* (*capture_bytes_wanted)() = nullptr;
+  u64 (*capture_last_op)() = nullptr;
+  void (*capture_draw_bytes)(const HostList* list, u64 op, std::string hash, std::vector<std::string> notes,
+                             std::vector<ByteView> views) = nullptr;
+  std::optional<u64> (*capture_probe_cells)(const HostList* list, ID3D12Resource* texture) = nullptr;
+  void (*capture_cells_of_draw)(u64 op, usize target, u64 before, u64 after) = nullptr;
+  // State::bytes_of(stage, follows): for one stage of a draw, lines for
+  // what is not read and the views to read (draw.rs's own; a later step of
+  // the port fills it). Null: none of either.
+  std::pair<std::vector<std::string>, std::vector<ByteView>> (*bytes_of)(
+      const State& state, const pipeline::Stage& stage, std::span<const capture::Follow* const> follows) = nullptr;
+  // passrec.rs: on() (null: false); before(list, p, what, views, targets,
+  // depth) (`what` and `views` asked only if it records; null: none) and
+  // after(list, token) (null: nothing copied).
+  bool (*passrec_on)() = nullptr;
+  PassToken (*passrec_before)(const HostList* list, const pipeline::HostPipeline& p,
+                              const std::function<std::string()>& what,
+                              const std::function<std::vector<PassNamed>()>& views, std::span<const usize> targets,
+                              std::optional<std::pair<usize, bool>> depth) = nullptr;
+  void (*passrec_after)(const HostList* list, PassToken token) = nullptr;
+  // barriers.rs: epochs(list) (the barrier calls of any kind recorded into
+  // the list, and the title's calls ordering execute-indirect; null: (0, 0)),
+  // execution(e, first) and unordered(indirect) (null: not counted).
+  std::pair<u64, u64> (*barriers_epochs)(const HostList* list) = nullptr;
+  void (*barriers_execution)(Execution e, bool first) = nullptr;
+  void (*barriers_unordered)(bool indirect) = nullptr;
 };
 void set_draw_hooks(const DrawHooks& hooks) noexcept;
 [[nodiscard]] const DrawHooks& draw_hooks() noexcept;
@@ -917,6 +1064,9 @@ struct State {
   std::optional<u64> quad_mask;
   std::optional<std::pair<usize, Quad>> quad_classed;
   u32 quad_bits = 0;
+  // Diagnostics: the unordered access views bound in the host list
+  // (draw_diag.h's note_views; draw.rs's `views`).
+  Views uav_views;
   usize host_pipeline = 0;
   std::array<usize, 2> host_roots{};
   Sent sent;

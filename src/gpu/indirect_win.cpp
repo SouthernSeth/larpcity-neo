@@ -186,7 +186,7 @@ ID3D12PipelineState* own_pipeline() {
 
 void install() noexcept {
   draw::DrawHooks d = draw::draw_hooks();
-  d.indirect_bounded = [](std::string_view hash) { return bounded(hash).has_value(); };
+  d.indirect_bounded = [](std::string_view hash) { return bounded(hash); };
   d.indirect_bound_split = [](const list::HostList* list, const draw::HostRef& buffer,
                               u64 offset) -> std::optional<std::pair<draw::HostRef, u64>> {
     const auto split = bound_split(list, static_cast<ID3D12Resource*>(buffer.get()), offset);

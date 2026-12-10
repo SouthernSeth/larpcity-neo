@@ -75,7 +75,7 @@ struct St {
 
 using Exec = std::tuple<int, u32, int, u64, int, u64>;
 
-struct Fake {
+struct Fake : dr::IndirectDiagNone {
   Pipe pipe;
   std::optional<std::pair<u32, u32>> base;
   bool exempt = false;
@@ -92,7 +92,9 @@ struct Fake {
   // Signatures numbered by kind * 100 + stride.
   std::optional<int> host_signature(u32 kind, u32 stride) const { return static_cast<int>(kind * 100 + stride); }
   std::optional<std::pair<u32, u32>> group_base(const Pipe&) const { return base; }
-  bool bounded(const std::string&) const { return exempt; }
+  std::optional<gpu::indirect::Bound> bounded(const std::string&) const {
+    return exempt ? std::optional(gpu::indirect::Bound::Cpu) : std::nullopt;
+  }
   void refresh(const std::shared_ptr<Copy>& c, const dr::HostList*, u64 address, u64) {
     refreshed.emplace_back(c->buffer, address);
   }
@@ -117,6 +119,8 @@ struct Fake {
 }  // namespace
 
 TEST(draw_indirect_dispatch_clamped_in_parts) {
+  // (Without diagnostics: the program is noted by note_program.)
+  dr::detail::set_diagnostics(false);
   Fake a;
   St st;
   a.base = std::pair<u32, u32>{3, 1};
@@ -139,6 +143,7 @@ TEST(draw_indirect_dispatch_clamped_in_parts) {
   REQUIRE(a.execs.size() == 3);
   CK((a.execs[2] == Exec{212, 1, 1, 0x10, -1, 0}));
   CK(st.host_pipeline == 7 && st.host_roots[1] == 6);
+  dr::detail::set_diagnostics(std::nullopt);
 }
 
 TEST(draw_indirect_draw_with_count) {

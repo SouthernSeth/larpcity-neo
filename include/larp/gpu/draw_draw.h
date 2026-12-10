@@ -25,7 +25,8 @@
 //
 // Not ported: what only the Rust's `diagnostics` feature builds (trace,
 // note_op, draw_bytes, cells_before/after, record_before, passrec::after,
-// note_views, dropped).
+// note_views, dropped). draw_diag.h has the helpers draw_bytes through
+// note_views (and DrawHooks the op_text and note_op entries) for that port.
 #pragma once
 
 #include <algorithm>

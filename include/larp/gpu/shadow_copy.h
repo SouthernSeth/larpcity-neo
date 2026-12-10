@@ -32,6 +32,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -214,6 +215,20 @@ struct Shadow {
   [[nodiscard]] bool writes_stay() const noexcept { return fed_heap; }
   [[nodiscard]] bool is_uploaded() const noexcept { return uploaded != nullptr; }
   [[nodiscard]] bool carded() const noexcept { return card != nullptr; }
+  // Where shaders find the copy (shadow.rs's `placement`, for draw.rs's
+  // diagnostics): "pieces", "uploaded", "fed", "owned", "card" (a card
+  // side), "mapped" (the card's memory the CPU maps), "pcw" and "pcb" (a
+  // window, a title buffer's copy, in the PC's memory).
+  [[nodiscard]] std::string_view placement() const noexcept {
+    if (pieces) return "pieces";
+    if (uploaded) return "uploaded";
+    if (fed_heap) return "fed";
+    if (owned_memory) return "owned";
+    if (card) return "card";
+    if (mapped) return "mapped";
+    if (window) return "pcw";
+    return "pcb";
+  }
   [[nodiscard]] std::pair<u64, u32> host_shape();
   // The buffer of a fed heap for typed views of `element`-byte elements at `address`.
   [[nodiscard]] std::optional<OnElement> on_element(u64 address, u64 element);

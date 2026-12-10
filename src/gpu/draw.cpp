@@ -489,6 +489,7 @@ void State::clear() {
   quad_mask.reset();
   quad_classed.reset();
   quad_bits = 0;
+  uav_views.reuse();
   host_pipeline = 0;
   host_roots = {};
   host_heaps = {};

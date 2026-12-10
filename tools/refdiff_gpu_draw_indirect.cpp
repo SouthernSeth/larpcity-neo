@@ -115,7 +115,7 @@ struct StSI {
   }
 };
 
-struct AskSI {
+struct AskSI : dr::IndirectDiagNone {
   static bool is_skipped(usize p) {
     say(" ks{:x}", p);
     return r(8) == 0;
@@ -143,9 +143,10 @@ struct AskSI {
     const u32 dword = r(8);
     return std::pair<u32, u32>{param, dword};
   }
-  static bool bounded(const std::string& hash) {
+  static std::optional<gpu::indirect::Bound> bounded(const std::string& hash) {
     say(" ib{}", hash);
-    return r(3) == 0;
+    if (r(3) == 0) return gpu::indirect::Bound::Cpu;
+    return std::nullopt;
   }
   static void refresh(const std::shared_ptr<CopySI>& copy, const dr::HostList*, u64 address, u64 len) {
     say(" rf{}.{:x}.{}", copy->buffer, address, len);
