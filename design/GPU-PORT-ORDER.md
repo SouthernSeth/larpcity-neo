@@ -163,3 +163,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `safecopy`'s diagnostics (`gpu/safecopy.h`, `src/gpu/safecopy.cpp`): the copy and fill steps
+  counted by producer (`host`'s `StepFrom`, `list::StepFrom` here) and by how their first read went
+  (`how::CARD` among them, `count_step`), their lines per frame (`steps_line`) and `Step::how`. Built
+  always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); `vmcalls::timed` around `read`'s copies
+  goes through `SafecopyHooks` until `vmcalls` lands (null: the copy alone). Their callers, `host`'s
+  run of a submission's steps and frame-rate line and `fillclose`'s fills, count with their own
+  diagnostics. `refdiff_gpu_safecopy_diag` compares them with safecopy.rs as it is.

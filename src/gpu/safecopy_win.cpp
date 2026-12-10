@@ -1,6 +1,6 @@
 // safecopy.rs with the system and the layer's modules (gpu-mods-a-2): the vectored handler that sends a fault at
 // the routine's copy instruction (safecopy_read.asm) to its failure return, copy_known, read over regions.rs and
-// SafecopyHooks, and install(). See gpu/safecopy.h.
+// SafecopyHooks (vmcalls' timing of its copies among them), and install(). See gpu/safecopy.h.
 #include "larp/gpu/safecopy.h"
 
 #include <mutex>
@@ -44,12 +44,22 @@ void install_handler() {
 
 bool copy_in_place(u8* dst, const u8* src, usize len) { return larp_cpp_read_in_place(dst, src, len) == 0; }
 
+// What copy_known asks: the routine, not timed.
+struct Known {
+  void install() { install_handler(); }
+  bool copy(u8* dst, const u8* src, usize len) { return copy_in_place(dst, src, len); }
+};
+
 // What read asks, of regions.rs and SafecopyHooks.
 struct Real {
   SafecopyHooks h = safecopy_hooks();
   void install() { install_handler(); }
   bool in_committed_heap(usize at, usize len) { return regions::in_committed_heap(at, len); }
-  bool copy(u8* dst, const u8* src, usize len) { return copy_in_place(dst, src, len); }
+  // vmcalls::timed(.., Vm::ReadInPlace) around the routine: the hook's, or the call alone.
+  bool copy(u8* dst, const u8* src, usize len) {
+    return h.vmcalls_timed_read_in_place != nullptr ? h.vmcalls_timed_read_in_place(&copy_in_place, dst, src, len)
+                                                    : copy_in_place(dst, src, len);
+  }
   bool reading_now(usize at, usize len) { return h.title_memory_reading_now != nullptr && h.title_memory_reading_now(at, len); }
   void read_done(usize at, usize len) {
     if (h.title_memory_read_done != nullptr) h.title_memory_read_done(at, len);
@@ -61,7 +71,7 @@ struct Real {
 }  // namespace
 
 bool copy_known(const u8* src, u8* dst, usize len) noexcept {
-  Real a;
+  Known a;
   return copy_known_by(a, src, dst, len);
 }
 

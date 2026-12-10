@@ -660,7 +660,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_window_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_gone_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/indirect_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/safecopy_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/safecopy_test.cpp tests/unit/gpu/safecopy_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_alias_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/fillclose_test.cpp)
@@ -1404,6 +1404,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_safecopy COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-safecopy -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_safecopy_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_safecopy_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # safecopy.rs's diagnostics: the steps' counts and lines, Step::how, read's timed copies
+  # (tools/refdiff_gpu_safecopy_diag.cpp; refdiff-rs runs safecopy.rs as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_safecopy_diag.cpp)
+  add_test(NAME refdiff_gpu_safecopy_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-safecopy-diag -DARGS=3000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_safecopy_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_safecopy_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # draw.rs's State::execute_indirect (tools/refdiff_gpu_draw_indirect.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_draw_indirect.cpp)

@@ -20,16 +20,29 @@
 //
 // read runs as a template over what it asks (`A`), so the refdiff runs the
 // same code with stand-ins. watch.rs's and titleviews.rs's questions are
-// SafecopyHooks (null: see there).
+// SafecopyHooks (null: see there), and so is vmcalls::timed around read's
+// copies (vmcalls.rs is not on main; null: the copy alone).
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (how::CARD,
-// STEPS, count_step, steps_line, Step::how, vmcalls' timing).
+// What the Rust's `diagnostics` feature builds (how::CARD, STEPS, count_step,
+// steps_line, Step::how) is built always and kept when diagnostics()
+// (LARP_DIAGNOSTICS builds, or as the tests set it): the copy and fill steps
+// counted by producer (host.rs's StepFrom, list::StepFrom here) and by how
+// their first read went, and their lines per frame. Their callers (host.rs's
+// run of a submission's steps and its frame-rate line, fillclose.rs's fills
+// at a list's close) count and print only in their own diagnostics, not
+// ported.
 #pragma once
 
 #include <array>
 #include <atomic>
+#include <optional>
+#include <string_view>
 
 #include "larp/core/base.h"
+
+namespace larp::gpu::list {
+enum class StepFrom : u8;
+}  // namespace larp::gpu::list
 
 namespace larp::gpu::safecopy {
 
@@ -39,6 +52,9 @@ namespace how {
 inline constexpr u8 kViews = 0;
 // In place by the guards' rule (blocks read-only by our hand).
 inline constexpr u8 kGuards = 1;
+// Diagnostics: done on the card (host::copy_late, host::fill_late), no read on
+// the CPU.
+inline constexpr u8 kCard = 2;
 // Through the kernel: the destination is title memory.
 inline constexpr u8 kTitleDst = 3;
 // Through the kernel: views do not show every byte and the guards' rule says no.
@@ -51,6 +67,8 @@ inline constexpr u8 kFaulted = 6;
 inline constexpr u8 kHeaps = 7;
 // No read of title memory.
 inline constexpr u8 kNone = 8;
+// Diagnostics: the rows of the steps' counts (a how past kNone counts as it).
+inline constexpr usize kN = 9;
 }  // namespace how
 
 // Outside a step.
@@ -73,6 +91,8 @@ class Step {
   Step(const Step&) = delete;
   Step& operator=(const Step&) = delete;
   ~Step();
+  // Diagnostics: how the step's first read went (`how`).
+  [[nodiscard]] u8 how() const noexcept;
 
  private:
   friend Step step() noexcept;
@@ -84,10 +104,34 @@ class Step {
 // Notes how a read went, if it is a step's first.
 void step_read(u8 how) noexcept;
 
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+// host.rs's StepFrom::N: the producers of steps.
+inline constexpr usize kStepFroms = 6;
+// Copy and fill steps since the last line, by producer and how their first
+// read went, as (steps, bytes) (STEPS).
+using StepCounts = std::array<std::array<std::array<std::atomic<u64>, 2>, how::kN>, kStepFroms>;
+// Counts a step of `from` of `len` bytes that went `how`.
+void count_step(list::StepFrom from, u8 how, usize len) noexcept;
+// The steps' lines, one per producer that made steps since the last, per
+// frame; the counts start again.
+void steps_line(f64 frames);
+
 namespace detail {
 // This thread's step state: how::kNone until a step's first read says how it
 // went, kNotStep outside one (the tests' and the refdiff's look at it).
 [[nodiscard]] u8 step_now() noexcept;
+// host.rs's StepFrom::name.
+[[nodiscard]] std::string_view step_from_name(list::StepFrom from) noexcept;
+[[nodiscard]] StepCounts& step_counts() noexcept;
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), where the steps' lines go (null: the log), and the steps' counts
+// back to nothing.
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics() noexcept;
 }  // namespace detail
 
 // What read asks of watch.rs and titleviews.rs.
@@ -105,6 +149,11 @@ struct SafecopyHooks {
   // titleviews::shown(at, len): views the runtime mapped show the range
   // whole. Null: false.
   bool (*titleviews_shown)(usize at, usize len) = nullptr;
+  // vmcalls::timed(|| copy(dst, src, len), Vm::ReadInPlace): read's copy in
+  // place, timed and counted as vmcalls times its calls (in a diagnostics
+  // build). Null: the copy alone. copy_known's copy is not timed.
+  bool (*vmcalls_timed_read_in_place)(bool (*copy)(u8* dst, const u8* src, usize len), u8* dst, const u8* src,
+                                      usize len) = nullptr;
 };
 void set_safecopy_hooks(const SafecopyHooks& hooks) noexcept;
 [[nodiscard]] SafecopyHooks safecopy_hooks() noexcept;

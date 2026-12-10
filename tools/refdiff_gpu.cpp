@@ -1683,6 +1683,8 @@ int gpu_host_window_run(int argc, char** argv);
 int gpu_host_gone_run(int argc, char** argv);
 // tools/refdiff_gpu_safecopy.cpp: safecopy.rs's reads in place; -1 where the mode is not its.
 int gpu_safecopy_run(int argc, char** argv);
+// tools/refdiff_gpu_safecopy_diag.cpp: safecopy.rs's diagnostics; -1 where the mode is not its.
+int gpu_safecopy_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_texture.cpp: texture.rs without alias; -1 where the mode is not its.
 int gpu_texture_run(int argc, char** argv);
 // tools/refdiff_gpu_texture_alias.cpp: texture.rs's alias; -1 where the mode is not its.
@@ -1857,6 +1859,7 @@ int gpu_run(int argc, char** argv) {
   if (const int slfg1 = gpu_slfg_init_run(argc, argv); slfg1 >= 0) return slfg1;
   if (const int indirect9 = gpu_draw_indirect_run(argc, argv); indirect9 >= 0) return indirect9;
   if (const int safecopy_a2 = gpu_safecopy_run(argc, argv); safecopy_a2 >= 0) return safecopy_a2;
+  if (const int safecopy_diag = gpu_safecopy_diag_run(argc, argv); safecopy_diag >= 0) return safecopy_diag;
   if (const int texture_a3 = gpu_texture_run(argc, argv); texture_a3 >= 0) return texture_a3;
   if (const int alias_a4 = gpu_texture_alias_run(argc, argv); alias_a4 >= 0) return alias_a4;
   if (const int fillclose_a5 = gpu_fillclose_run(argc, argv); fillclose_a5 >= 0) return fillclose_a5;
