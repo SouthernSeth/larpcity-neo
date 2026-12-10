@@ -163,3 +163,13 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `wcheap`'s diagnostics (`gpu/wcheap.h`, `src/gpu/wcheap_diag.cpp`): the registry of the heap's
+  buffers (`registry`, `meeting`, `any_buffer`), `creation_under_way`, the counts of the events and of
+  the candidates left out, the notes of ranges a write of ours ended (`ended_by_us`, `states`), the
+  refreshes' bytes by class and by what they lie in (`refresh`), the check of the taken ring members'
+  title bytes (`check::sweep`) and `report`. Built always and kept when `diagnostics()`
+  (`LARP_DIAGNOSTICS`); writers.rs's chain, `host::read_title`, `bufobj`'s `seen`, `rings` and
+  `report`, `regions::wc_heap_parts` and finals' counts are `WcheapCalls` entries with no real one
+  yet. Their callers (finals' `written` and `report`, `bufobj::check::sweep`, shadow's refresh,
+  `askwhy`, `writers`, `seen`) wait for their ports. `refdiff_gpu_wcheap_diag` compares them with
+  wcheap.rs as it is.

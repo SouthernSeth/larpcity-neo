@@ -612,6 +612,9 @@ int gpu_wcheap_run(int argc, char** argv) {
   const u64 n = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 30000;
   const wc::WcheapCalls saved = wc::wcheap_calls();
   wc::set_wcheap_calls(stand_ins());
+  // The Rust's lines are of a build without its diagnostics feature (a
+  // LARP_DIAGNOSTICS build's are gpu-wcheap-diag's).
+  wc::detail::set_diagnostics(false);
   g_mix = Mix{0x3c4e'a0d4};
   constexpr std::array<std::string_view, 9> kWords{" fm", " sw", " bv", " rl", " rz", " [W:", " bx", " bl", " so"};
   for (u64 i = 0; i < n; ++i) {
@@ -622,6 +625,7 @@ int gpu_wcheap_run(int argc, char** argv) {
     std::printf("%llu:%s\n", static_cast<unsigned long long>(i), g_said.c_str());
   }
   reset();
+  wc::detail::set_diagnostics(std::nullopt);
   wc::set_wcheap_calls(saved);
   std::fprintf(stderr,
                "case mix (reg M/T/U, created/borrowed in 13, read-lock warn cases, stale cases, open left, fm, sw, bv, "

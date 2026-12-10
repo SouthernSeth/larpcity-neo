@@ -1,4 +1,5 @@
-// wcheap.rs (larp-gpu at 06c7b857) but diagnostics: see gpu/wcheap.h.
+// wcheap.rs (larp-gpu at 06c7b857); its diagnostics are wcheap_diag.cpp's:
+// see gpu/wcheap.h.
 #include "larp/gpu/wcheap.h"
 
 #include <algorithm>
@@ -11,6 +12,9 @@
 #include "larp/core/log.h"
 #include "larp/gpu/copyback.h"
 #include "larp/gpu/regions.h"
+#include "larp/gpu/shadow_copy.h"
+#include "larp/gpu/shadow_lookup.h"
+#include "wcheap_diag.h"
 
 namespace larp::gpu::wcheap {
 
@@ -63,6 +67,10 @@ WcheapCalls real_calls() noexcept {
     return finals::make(cls, start, end, origin, how);
   };
   c.warn = [](std::string_view text) { log_text(Level::Warn, "larp_gpu::wcheap", text); };
+  c.meeting = [](usize from, usize to) { return finals::detail::meeting(from, to); };
+  c.owned_uploads = [] { return shadow::owned_uploads(); };
+  c.taken_copies = [] { return shadow::taken_copies(); };
+  c.taken_now = [] { return regions::taken_now(); };
   return c;
 }
 
@@ -111,6 +119,10 @@ WcheapCalls filled(const WcheapCalls& in) noexcept {
   LARP_WCHEAP_FILL(end_origin)
   LARP_WCHEAP_FILL(make)
   LARP_WCHEAP_FILL(warn)
+  LARP_WCHEAP_FILL(meeting)
+  LARP_WCHEAP_FILL(owned_uploads)
+  LARP_WCHEAP_FILL(taken_copies)
+  LARP_WCHEAP_FILL(taken_now)
   return out;
 }
 
@@ -162,8 +174,8 @@ thread_local u32 t_object_ring_depth = 0;
 
 void step(u32& depth, bool entering) noexcept { depth = entering ? depth + 1 : (depth == 0 ? 0 : depth - 1); }
 
-// The bind flags the take is for: unordered access, or a copy destination.
-bool take_bind(u16 bind) noexcept { return (bind & 0x80) != 0 || bind == 0x104 || bind == 0x108; }
+using diag::take_bind;
+namespace dc = diag::counts;
 
 // The bind the class's rule is asked with for the creation `c`: a member of a
 // ring made inside object_rings_making's functions is asked without its
@@ -180,12 +192,7 @@ std::atomic<u64> g_stale_takes{0};
 // The registration away from the buffer's memory is said once.
 std::atomic<bool> g_said_away{false};
 
-// A write lock seen open, by its pointer.
-struct Open {
-  usize end = 0;
-  // Locks opened on the range and not yet unlocked.
-  u32 openers = 0;
-};
+using diag::Open;
 std::mutex g_open_lock;
 std::map<usize, Open> g_open;
 
@@ -228,6 +235,20 @@ bool object_created(const Resource& resource) {
       object = C().make_object(resource.memory, resource.len, c.bind, c.mem_flags, *decided, false, false);
       C().register_object(object);
     }
+  }
+  // Diagnostics: the creation, with what became of it.
+  if (diagnostics() && (C().in_wc_heap(resource.memory, 0) || C().in_coherent(resource.memory, 0))) {
+    SeenVerdict verdict;
+    if (c.decided && c.decided->has_value()) {
+      verdict.kind = SeenVerdict::Kind::Registered;
+      verdict.heap = **c.decided;
+    } else if (c.decided) {
+      verdict.kind = SeenVerdict::Kind::Out;
+      verdict.out = c.decided->error();
+    } else if (resource.texture()) {
+      verdict.kind = SeenVerdict::Kind::Texture;
+    }
+    if (C().seen != nullptr) C().seen(resource.memory, resource.len, false, verdict, object.get());
   }
   const std::vector<bufobj::ObjectRef> stale =
       object != nullptr ? C().created(object) : C().allocated_over(resource.memory, resource.len);
@@ -308,17 +329,15 @@ shadow::Registered registering(usize start, usize len) {
   }
   const bool candidate = c.allocates && take_bind(class_bind(c)) && (c.mem_flags & 3) <= 1 &&
                          (c.mem_flags & 0x1F80) != 0x980 && C().in_wc_heap(start, len);
-  // Why a candidate is not taken (counted by the diagnostics): a member of a
-  // ring whose members are not taken, a readback ring, or its range is the
-  // GPU's in part already.
-  bool left = false;
+  // Why a candidate is not taken (counted by the diagnostics).
+  std::optional<diag::Left> left;
   if (candidate) {
     if (c.ring && !c.taken_ring) {
-      left = true;
+      left = diag::Left::Ring;
     } else if (((c.mem_flags >> 3) & 2) != 0) {
-      left = true;
+      left = diag::Left::Readback;
     } else if (!C().take(start, len)) {
-      left = true;
+      left = diag::Left::Overlap;
     }
   }
   const bool taken = candidate && !left;
@@ -334,6 +353,7 @@ shadow::Registered registering(usize start, usize len) {
     if (decided) object = C().make_object(start, len, c.bind, c.mem_flags, *decided, true, false);
   }
   t_creating = c;
+  if (left && diagnostics()) dc::add(dc::LEFT + static_cast<usize>(*left), 1);
   if (object != nullptr) {
     t_object = object;
     out.kind = Kind::Uploaded;
@@ -363,10 +383,21 @@ void create_ended(bool ok) {
         C().untake(start);
         C().let_go_taken(static_cast<u64>(start));
       }
-    } else if (!ok) {
+    } else if (ok) {
+      if (diagnostics()) {
+        const usize cls = ((c.bind & 0x80) == 0 ? 2 : 0) + (c.initial_data ? 1 : 0);
+        dc::add(dc::TAKEN + cls, 1);
+        dc::add(dc::TAKEN_BYTES + cls, c.registered->len);
+        if (c.ring) diag::taken_ring(c.registered->len);
+      }
+    } else {
       C().untake(start);
       C().let_go_taken(static_cast<u64>(start));
+      if (diagnostics()) dc::add(dc::FAILED, 1);
     }
+  } else if (ok && !c.registered && c.allocates && take_bind(class_bind(c)) && (c.mem_flags & 3) <= 1) {
+    // A candidate the layer registered no resource for.
+    if (diagnostics()) dc::add(dc::UNREGISTERED, 1);
   }
 }
 
@@ -393,6 +424,17 @@ void created_borrowed(const Resource& resource) {
     }
   }
   if (!decided) C().borrowed_out(decided.error());
+  if (diagnostics() && C().seen != nullptr) {
+    SeenVerdict verdict;
+    if (decided) {
+      verdict.kind = SeenVerdict::Kind::Registered;
+      verdict.heap = *decided;
+    } else {
+      verdict.kind = SeenVerdict::Kind::Out;
+      verdict.out = decided.error();
+    }
+    C().seen(start, len, true, verdict, decided ? object.get() : nullptr);
+  }
 }
 
 void borrowed_releases_seen() noexcept { g_borrowed_releases.store(true, kRelaxed); }
@@ -400,6 +442,7 @@ void borrowed_releases_seen() noexcept { g_borrowed_releases.store(true, kRelaxe
 void buffer_releasing(const Resource& resource) {
   if (resource.memory == 0 || (resource.mem_flags & 4) != 0) return;
   if (const bufobj::ObjectRef object = C().released_borrowed(resource.memory)) C().let_go_object(object);
+  if (diagnostics() && C().seen_gone != nullptr) C().seen_gone(resource.memory, true);
 }
 
 void locked(const Lock& lock) {
@@ -438,6 +481,17 @@ void locked(const Lock& lock) {
   const usize end = lock.ptr + lock.size;
   if (!C().meets_wc_heap(lock.ptr, lock.size)) return;
   C().end(lock.ptr, end, finals::Ended::LockOpened);
+  if (diagnostics()) {
+    dc::add(dc::LOCKS, 1);
+    diag::forget_ended(lock.ptr, end);
+    if (lock.resource) {
+      const RegistryGuard map = registry();
+      if (const auto it = map->find(lock.resource->memory); it != map->end()) {
+        it->second.write_locks += 1;
+        if (it->second.taken) dc::add(dc::TAKEN_LOCKS, 1);
+      }
+    }
+  }
   const std::lock_guard guard(g_open_lock);
   Open& entry = g_open.try_emplace(lock.ptr, Open{end, 0}).first->second;
   entry.end = std::max(entry.end, end);
@@ -479,22 +533,45 @@ void unlocking(const Lock& lock) {
   // A taken buffer: no final range; the whole buffer goes up from title
   // memory to its copy ahead of the next submission.
   if (seen && lock.mode != 1 && is_taken(resource)) {
-    (void)C().taken_written(static_cast<u64>(resource.memory));
+    const std::optional<bool> now = C().taken_written(static_cast<u64>(resource.memory));
+    if (diagnostics()) {
+      {
+        const RegistryGuard map = registry();
+        if (const auto it = map->find(resource.memory); it != map->end()) it->second.lock_uploads += 1;
+      }
+      // The member's bytes as the close leaves them.
+      diag::check_now(resource.memory);
+      dc::add(now ? dc::TAKEN_UNLOCKS : dc::TAKEN_UNLOCKS_LOST, 1);
+    }
     return;
   }
   const auto sat = [](usize a, usize b) { return b > ~usize{0} - a ? ~usize{0} : a + b; };
   const usize start = std::max(lock.ptr, resource.memory);
   const usize end = std::min(sat(lock.ptr, lock.size), sat(resource.memory, resource.len));
   // Why an unlock in the heap made nothing final (counted by the
-  // diagnostics): no lock seen open, another still open, not a write lock,
-  // a texture, not memory the buffer owns from this heap.
-  bool final_now = false;
-  if (!seen || !*seen || lock.mode != 2 || resource.texture()) {
+  // diagnostics).
+  std::optional<diag::NotFinal> why;
+  if (!seen) {
+    why = diag::NotFinal::NoLock;
+  } else if (!*seen) {
+    why = diag::NotFinal::StillOpen;
+  } else if (lock.mode != 2) {
+    why = diag::NotFinal::NotWrite;
+  } else if (resource.texture()) {
+    why = diag::NotFinal::Texture;
   } else if (!resource.owned_here() || start >= end || !C().in_wc_heap(start, end - start)) {
-  } else {
-    final_now = true;
+    why = diag::NotFinal::NotOwned;
   }
-  if (final_now) C().make(finals::Class::WcHeap, start, end, resource.memory, "an unlock");
+  if (why) {
+    if (diagnostics()) dc::add(dc::NOT_FINAL + static_cast<usize>(*why), 1);
+    return;
+  }
+  C().make(finals::Class::WcHeap, start, end, resource.memory, "an unlock");
+  if (diagnostics()) {
+    dc::add(dc::UNLOCK_FINAL, 1);
+    dc::add(dc::UNLOCK_FINAL_BYTES, end - start);
+    diag::forget_ended(start, end);
+  }
 }
 
 void created(const Resource& resource, bool initial_data) {
@@ -505,7 +582,22 @@ void created(const Resource& resource, bool initial_data) {
   if (resource.len > ~usize{0} - resource.memory) return;
   const usize end = resource.memory + resource.len;
   if (!C().in_wc_heap(resource.memory, resource.len)) return;
+  const bool diag_on = diagnostics();
+  if (diag_on) diag::forget_ended(resource.memory, end);
   const bool taken = mine.has_value() && C().in_taken(resource.memory, resource.len);
+  const bool ring = t_creating && t_creating->ring;
+  if (diag_on) {
+    Buf buf;
+    buf.len = resource.len;
+    buf.bind = resource.bind;
+    buf.initial_data = initial_data;
+    buf.taken = taken;
+    buf.ring = ring;
+    buf.chain = C().title_chain != nullptr ? C().title_chain() : Chain{};
+    diag::registered(resource.memory, buf);
+    // A taken ring member's bytes as its creation leaves them.
+    if (taken && ring) diag::check_now(resource.memory);
+  }
   // A taken buffer and a buffer object have no final range: nothing
   // refreshes their copies.
   if (taken || uploaded) {
@@ -514,8 +606,13 @@ void created(const Resource& resource, bool initial_data) {
   }
   if (initial_data) {
     C().make(finals::Class::WcHeap, resource.memory, end, resource.memory, "a creation with initial data");
+    if (diag_on) {
+      dc::add(dc::CREATE_FINAL, 1);
+      dc::add(dc::CREATE_FINAL_BYTES, resource.len);
+    }
   } else {
     C().end(resource.memory, end, finals::Ended::Allocated);
+    if (diag_on) dc::add(dc::CREATE_PLAIN, 1);
   }
 }
 
@@ -524,20 +621,36 @@ void released(usize memory, u8 cpu_kind) {
   // A buffer object of the class (either heap, in the class or not): its
   // entry goes, however it was registered.
   if (const bufobj::ObjectRef object = C().released(memory)) C().let_go_object(object);
+  const bool diag_on = diagnostics();
+  if (diag_on && C().seen_gone != nullptr) C().seen_gone(memory, false);
   // A readback object (either heap): no longer the GPU's.
   if (C().rb_released(memory)) {
     C().untake(memory);
     C().let_go_taken(static_cast<u64>(memory));
+    if (diag_on) registry()->erase(memory);
     return;
   }
   if (cpu_kind > 1) return;
-  if (C().untake(memory)) C().let_go_taken(static_cast<u64>(memory));
+  if (C().untake(memory)) {
+    C().let_go_taken(static_cast<u64>(memory));
+    if (diag_on) dc::add(dc::TAKEN_RELEASED, 1);
+  }
+  if (diag_on) {
+    registry()->erase(memory);
+    dc::add(dc::RELEASES, 1);
+    diag::released_notes(memory);
+  }
   C().end_origin(finals::Class::WcHeap, memory, finals::Ended::BufferReleased);
 }
 
 u64 read_locks_taken() noexcept { return g_read_locks_taken.load(kRelaxed); }
 
 u64 stale_takes() noexcept { return g_stale_takes.load(kRelaxed); }
+
+std::optional<std::tuple<u16, u16, bool>> creation_under_way() noexcept {
+  if (!t_creating) return std::nullopt;
+  return std::tuple(t_creating->bind, t_creating->mem_flags, t_creating->ring);
+}
 
 void install() {
   shadow::ShadowHooks h = shadow::shadow_hooks();
@@ -564,10 +677,23 @@ void reset_for_tests() {
   g_borrowed_releases.store(false, kRelaxed);
   g_read_locks_taken.store(0, kRelaxed);
   g_stale_takes.store(0, kRelaxed);
-  const std::lock_guard guard(g_open_lock);
-  g_open.clear();
+  {
+    const std::lock_guard guard(g_open_lock);
+    g_open.clear();
+  }
+  reset_diagnostics();
 }
 
 }  // namespace detail
+
+namespace diag {
+
+const WcheapCalls& calls() noexcept { return C(); }
+
+std::mutex& open_lock() noexcept { return g_open_lock; }
+
+std::map<usize, Open>& open_map() noexcept { return g_open; }
+
+}  // namespace diag
 
 }  // namespace larp::gpu::wcheap

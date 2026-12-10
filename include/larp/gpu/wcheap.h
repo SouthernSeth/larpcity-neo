@@ -34,17 +34,36 @@
 // submission (shadow's table). Its release gives the range back.
 //
 // Every call outside the module is a `WcheapCalls` entry (the real ones are
-// regions', bufobj's, shadow's table's, readbacks' and finals'). Not ported:
-// what only the Rust's `diagnostics` feature builds (the registry of the
-// heap's buffers, the counts, the ended notes, the holders, the report and
-// the check of taken ring members' bytes; the ring watch).
+// regions', bufobj's, shadow's table's, readbacks' and finals').
+//
+// Diagnostics (what the Rust's `diagnostics` feature builds): the registry
+// of the heap's buffers (bind, initial data, write locks, ring membership,
+// creation chain: `registry`, `meeting`, `any_buffer`), the counts of the
+// events, the notes of final ranges a write of ours ended (`ended_by_us`,
+// `states`), the classes of the heap's bytes a refresh asks about, by what
+// they lie in (`refresh`), the frame lines (`report`), and the check of the
+// taken ring members' title bytes (hashed at their creation and at each
+// write lock's close, and again each frame where no lock is open:
+// `check::sweep`). Here built always and kept when `diagnostics()`
+// (LARP_DIAGNOSTICS builds, or as the tests set it), their code in
+// wcheap_diag.cpp. What they ask of modules not here (writers.rs, host.rs,
+// bufobj's `seen`, `rings`, `report`, regions' `wc_heap_parts`, finals'
+// counts) is a `WcheapCalls` entry with no real one: null, not there. Their
+// callers outside the module (finals' written and report, bufobj's sweep,
+// shadow's refresh, askwhy, writers, seen) are not ported yet.
 #pragma once
 
+#include <array>
 #include <expected>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "larp/core/base.h"
@@ -85,8 +104,12 @@ struct Lock {
   std::optional<Resource> resource;
 };
 
-// Where the title keeps what the ring functions read of the calling thread
-// (read by a diagnostic only: nothing in this build).
+// Where the title keeps what the ring functions read of the calling thread,
+// and nothing else: read by the open-lock diagnostic of the two rings locked
+// across the render frame (bufobj's `rings`). The slot of the thread's TLS
+// array holding the title's static TLS block; the thread's flags byte in that
+// block and the bits the ring functions test; the live game tick count (a
+// dword) and the pointer to the snapshot count, as addresses.
 struct RingWatch {
   std::optional<u32> tls_index;
   usize flags_at = 0;
@@ -97,8 +120,26 @@ struct RingWatch {
 
 using ReadbackRef = std::shared_ptr<copyback::readbacks::Readback>;
 
+// The title's frames above an event, nearest first; 0 ends it (writers.rs's
+// DEPTH).
+inline constexpr usize kDepth = 6;
+using Chain = std::array<u64, kDepth>;
+
+// What became of a creation, as bufobj's `seen` takes it (its Verdict): an
+// object of the class in a heap, left out of the class, a texture, not
+// decided.
+struct SeenVerdict {
+  enum class Kind : u8 { Registered, Out, Texture, Undecided } kind = Kind::Undecided;
+  bufobj::Heap heap = bufobj::Heap::WcHeap;  // Registered
+  bufobj::Out out = bufobj::Out::GpuWrite;   // Out
+};
+
+// finals.rs's counts of a class, as its `counts::take` gives them.
+inline constexpr usize kFinalsCounts = 31;
+using FinalsCounts = std::array<u64, kFinalsCounts>;
+
 // Every call wcheap.rs makes outside itself. set_wcheap_calls fills null
-// entries with the real ones.
+// entries with the real ones; the diagnostics' entries with none stay null.
 struct WcheapCalls {
   // gpu/regions.h.
   bool (*in_wc_heap)(usize at, usize len) = nullptr;
@@ -146,6 +187,39 @@ struct WcheapCalls {
   u64 (*make)(finals::Class cls, usize start, usize end, usize origin, const char* how) = nullptr;
   // The module's warn lines (larp_gpu::wcheap).
   void (*warn)(std::string_view text) = nullptr;
+
+  // Diagnostics. finals' `meeting` (finals::detail::meeting).
+  std::vector<finals::FinalRef> (*meeting)(usize from, usize to) = nullptr;
+  // shadow's owned_uploads and taken_copies, regions' taken_now.
+  std::array<u64, 5> (*owned_uploads)() = nullptr;
+  std::array<u64, 2> (*taken_copies)() = nullptr;
+  std::array<u64, 2> (*taken_now)() = nullptr;
+  // No real ones (not ported; null: not there). writers::title_chain (null:
+  // no frames).
+  Chain (*title_chain)() = nullptr;
+  // host::read_title: `into.size()` bytes of title memory at `from` (false:
+  // a page of them cannot be read; null: none can).
+  bool (*read_title)(usize from, std::span<u8> into) = nullptr;
+  // bufobj's seen::seen (`object`: the object of the class the creation
+  // made, if any) and seen::gone.
+  void (*seen)(usize start, usize len, bool borrowed, const SeenVerdict& verdict,
+               const bufobj::Object* object) = nullptr;
+  void (*seen_gone)(usize start, bool borrowed) = nullptr;
+  // bufobj's rings::watch and rings::opened.
+  void (*rings_watch)(const RingWatch& watch) = nullptr;
+  void (*rings_opened)(usize name, usize ring, std::optional<u8> member, std::array<usize, 3> members, u8 count,
+                       u64 counter) = nullptr;
+  // regions' wc_heap_parts: the parts of [from, to) in the heap, in order
+  // (null: none).
+  std::vector<std::pair<usize, usize>> (*wc_heap_parts)(usize from, usize to) = nullptr;
+  // finals' counts::take, counts::now and counts::ever of a class (null: 0),
+  // and check::on (null: off).
+  FinalsCounts (*finals_take)(finals::Class cls) = nullptr;
+  std::pair<u64, u64> (*finals_now)(finals::Class cls) = nullptr;
+  u64 (*finals_ever)(finals::Class cls, usize what) = nullptr;
+  bool (*finals_check_on)(finals::Class cls) = nullptr;
+  // bufobj's report: its frame lines, after the heap's.
+  void (*bufobj_report)(f64 frames) = nullptr;
 };
 
 [[nodiscard]] const WcheapCalls& wcheap_calls() noexcept;
@@ -181,13 +255,20 @@ void borrowed_releases_seen() noexcept;
 // The title's release of a buffer is about to run: the object of the class on
 // borrowed memory, if any, goes.
 void buffer_releasing(const Resource& resource);
-// The ring diagnostics' state and events (diagnostics only: nothing here).
-inline void watch_rings(const RingWatch&) noexcept {}
-inline void watched_ring_locked(usize, usize, std::optional<u8>, const usize (&)[3], u8, u64) noexcept {}
+// The open-lock diagnostic's thread state is read as `watch` says (once,
+// before the title runs): bufobj's rings::watch, with the diagnostics.
+void watch_rings(const RingWatch& watch);
+// The ring lock returned true on one of the two watched rings (its global
+// at image offset `name`, the ring object `ring`): `member` the index of the
+// member locked, if it is one of the `count` members whose memory is
+// `members`, and the ring's counter (ring+0x20) after the lock. bufobj's
+// rings::opened, with the diagnostics.
+void watched_ring_locked(usize name, usize ring, std::optional<u8> member, std::array<usize, 3> members, u8 count,
+                         u64 counter);
 // Another title buffer was still registered over a buffer being taken and
 // was let go (shadow's table); `copy`: it had a host copy. Counted by the
-// diagnostics only: nothing here.
-inline void stale_entry(bool) noexcept {}
+// diagnostics.
+void stale_entry(bool copy);
 // The title's lock returned true for `lock`: a lock that may write over the
 // heap ends what is final there and is noted open.
 void locked(const Lock& lock);
@@ -207,13 +288,101 @@ void released(usize memory, u8 cpu_kind);
 // Fills shadow's ShadowHooks registering and stale_entry (the others kept).
 void install();
 
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+
+// The creation under way on this thread, as `creating` read it: bind flags,
+// mem_flags, a ring member (bufobj's `seen` reads it).
+[[nodiscard]] std::optional<std::tuple<u16, u16, bool>> creation_under_way() noexcept;
+
+// A buffer the creation hook saw in the heap.
+struct Buf {
+  usize len = 0;
+  u16 bind = 0;
+  bool initial_data = false;
+  // Write locks opened on it.
+  u64 write_locks = 0;
+  // The GPU's from its creation (`registering`).
+  bool taken = false;
+  // Of a taken buffer: write locks closed, each sending it up whole.
+  u64 lock_uploads = 0;
+  // Made inside the ring fill: a ring member.
+  bool ring = false;
+  // The title's frames above its creation.
+  Chain chain{};
+  // The check's hash of a taken ring member's title bytes and the events
+  // (write locks opened and closed) it was taken at; none inside when its
+  // bytes could not be read.
+  std::optional<std::pair<u64, std::optional<u64>>> check;
+};
+// By memory; they do not overlap.
+using Registry = std::map<usize, Buf>;
+
+// The registry, its lock held while the guard lives.
+class [[nodiscard]] RegistryGuard {
+ public:
+  RegistryGuard(std::mutex& mu, Registry& map) : lock_(mu), map_(&map) {}
+  Registry& operator*() const noexcept { return *map_; }
+  Registry* operator->() const noexcept { return map_; }
+
+ private:
+  std::unique_lock<std::mutex> lock_;
+  Registry* map_;
+};
+// The registry of the heap's buffers (kept with the diagnostics).
+[[nodiscard]] RegistryGuard registry();
+// Whether the creation hook saw any buffer.
+[[nodiscard]] bool any_buffer() noexcept;
+// The buffers of `map` sharing a byte with [from, to), by memory.
+[[nodiscard]] std::vector<std::pair<usize, const Buf*>> meeting(const Registry& map, usize from, usize to);
+
+// A write of ours ended `f` (finals' written): noted until an event or a
+// lock over it.
+void ended_by_us(const finals::Final& f);
+// Per piece of `pieces` (in order, apart, in the heap), its bytes in final
+// ranges of the heap, inside an open lock, and ended by a write of ours since
+// their event. Each lock is taken once for all of them.
+[[nodiscard]] std::vector<std::array<usize, 3>> states(std::span<const std::pair<usize, usize>> pieces);
+// A refresh of a host copy over `gaps` (where no shader writes, in order):
+// its bytes in the heap are counted by class (final and held by the copy,
+// final and not held, inside an open lock, ended by a write of ours since
+// their event, never had an event), and the asked ones by what they lie in.
+void refresh(const finals::Held& held, std::span<const std::pair<usize, usize>> gaps);
+// The frame lines (at Debug; finals' report calls it), bufobj's after them.
+void report(f64 frames);
+
+// The taken ring members' title bytes change only at their events: hashed at
+// the creation and at each write lock's close, and again once a frame where
+// no write lock is open. A difference is a CPU write with no event, said once
+// per creation chain.
+namespace check {
+// Once a frame (bufobj's check::sweep): each taken ring member with no write
+// lock open is hashed again and held against the hash of its last event.
+void sweep();
+}  // namespace check
+
 namespace detail {
 // The write locks seen open: (pointer, end, openers), by pointer.
 [[nodiscard]] std::vector<std::tuple<usize, usize, u32>> open_locks();
 // Starts afresh (this thread's creation and depths, the open locks, the
-// counts, the borrowed releases' flag), for tests. The said-once line of a
-// registration away from the buffer's memory stays said.
+// counts, the borrowed releases' flag, and the diagnostics' registry, notes,
+// counts and chains said), for tests. The said-once line of a registration
+// away from the buffer's memory stays said.
 void reset_for_tests();
+
+// The diagnostics' counts since the last report, not taken (kCounts).
+inline constexpr usize kCounts = 56;
+[[nodiscard]] std::array<u64, kCounts> counts() noexcept;
+// The notes of ended ranges: (start, end, the buffer's memory), by start.
+[[nodiscard]] std::vector<std::tuple<usize, usize, usize>> ended_notes();
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), and where their lines go (null: the log, at the Rust's levels).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+// The frames as the lines print them, nearest first: "0x.. < 0x..".
+[[nodiscard]] std::string chain_text(const Chain& chain);
 }  // namespace detail
 
 }  // namespace larp::gpu::wcheap

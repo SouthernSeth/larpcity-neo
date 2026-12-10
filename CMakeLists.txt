@@ -301,8 +301,8 @@ target_sources(larp_gpu PRIVATE src/gpu/shader_replace.cpp $<$<PLATFORM_ID:Windo
 target_sources(larp_gpu PRIVATE src/gpu/shader_replace_folder.cpp)
 # shader_replace.rs's use of it (gpu-mods-d-3): apply, without_translation, install().
 target_sources(larp_gpu PRIVATE src/gpu/shader_replace_apply.cpp)
-# wcheap.rs (gpu-mods-d-4): the title's write-combined heap, taken buffers, install().
-target_sources(larp_gpu PRIVATE src/gpu/wcheap.cpp)
+# wcheap.rs (gpu-mods-d-4): the title's write-combined heap, taken buffers, install(); its diagnostics.
+target_sources(larp_gpu PRIVATE src/gpu/wcheap.cpp src/gpu/wcheap_diag.cpp)
 # capture.rs (gpu-mods-d-5): presented frames saved as PNG files, install().
 target_sources(larp_gpu PRIVATE src/gpu/capture.cpp $<$<PLATFORM_ID:Windows>:src/gpu/capture_win.cpp>)
 # bvh.rs (gpu-mods-a-7): the console's ray-tracing structure builder at its API boundary.
@@ -667,7 +667,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/formatviews_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_apply_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/wcheap_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/wcheap_test.cpp tests/unit/gpu/wcheap_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/capture_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/bvh_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/rt_test.cpp)
@@ -1355,6 +1355,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_wcheap COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-wcheap -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_wcheap_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_wcheap_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # wcheap.rs's diagnostics: the registry, the counts, the notes of ended ranges, states, refreshes by class and
+  # holder, the check of taken ring members and the report (tools/refdiff_gpu_wcheap_diag.cpp; refdiff-rs runs wcheap.rs
+  # as it is), 1,500 cases.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_wcheap_diag.cpp)
+  add_test(NAME refdiff_gpu_wcheap_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-wcheap-diag -DARGS=1500
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_wcheap_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_wcheap_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # shader_replace.rs's use of the folder (tools/refdiff_gpu_shader_replace_apply.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_shader_replace_apply.cpp)
