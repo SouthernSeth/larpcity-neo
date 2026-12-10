@@ -1,0 +1,1865 @@
+shader 0: vertex 1111111111111111 fails
+shader 1: pixel c0a7fe77b1862e10 fails
+shader 2: pixel 2222222222222222 fails
+shader 3: compute 3333333333333333 translated
+shader 4: compute fedcba9876543210 untried
+shader 5: pixel 0123456789abcdef untried
+shader 6: vertex 4444444444444444 fails
+shader 7: pixel 280967ad158cee0b translated
+shader 8: compute 5555555555555555 untried
+shader 9: pixel 6666666666666666 untried
+case 0: blobs time 1 kind 2 554438 us
+case 1: translate compute ok lds 4/0 kills 4 reads 4/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=9e01e253af414d62 made=4 left=0
+  as 9e01e253af414d62
+case 2: note_drop none
+  capture 0: DROPPED no pipeline set
+case 3: make nothing
+case 4: frame 2
+case 5: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 1 translated since the start, 4 meetings made in them and 0 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 6: note_drop none
+  capture 0: DROPPED no pipeline set
+case 7: make nothing
+case 8: note_drop none
+  capture 0: DROPPED no pipeline set
+case 9: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 1 (4 reads); compute programs sampling by gradients from their quads 0 (0 samples); compute programs permuting within each half of a wave of 64 0 (0 permutes)
+case 10: frame 2
+case 11: translate compute ok lds 3/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=a2e4464890a6d5b7 made=3 left=0
+  as a2e4464890a6d5b7
+case 12: pipeline p0 of [] (builder)
+case 13: translate vertex fails lds 0/0 kills 5 reads 0/3/0
+  as 9d5c6ff5733bbde6
+case 14: make p0 without
+case 15: pipeline p1 of [5555555555555555, fedcba9876543210]
+case 16: translate compute ok lds 0/0 kills 0 reads 0/0/0
+  as c05c19c123988d68
+case 17: pipeline p2 of []
+case 18: blobs bytes kind 1 + 1000000
+case 19: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 0 translated since the start, 0 kills in them (each named in a line "killed lanes go on with their quad")
+case 20: note_drop p0
+  capture 0: DROPPED refused []
+case 21: frame 4
+case 22: translate compute ok lds 0/3 kills 2 reads 3/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=3338b7a9eb0d4b6f made=0 left=3
+  as 3338b7a9eb0d4b6f
+case 23: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=0 made_without=0 no_entry=0 damaged=0 refused=0 written=0 written_mb=0.0 write_failed=0 no_blob_from_host=0 queue_now=0 queue_peak=0 writes=0 in 0.0 ms, longest 0.0 ms get_cached_blob=1 in 554.4 ms, longest 554.4 ms reads=0 in 0.0 ms, longest 0.0 ms create_with_blob=compute 0 in 0.0 ms, longest 0.0 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 0 in 0.0 ms, longest 0.0 ms create_without=compute 0 in 0.0 ms, longest 0.0 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 0 in 0.0 ms, longest 0.0 ms blob_mb=compute 0; graphics 1; mesh 0
+case 24: note_drop p2
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=4 lasting=false shaders=
+  capture 0: DROPPED being made
+case 25: blobs time 2 kind 0 2942115 us
+case 26: drops:
+  no pipeline set: 3
+  being made: 1
+  refused []: 1
+case 27: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=0 made_without=0 no_entry=0 damaged=0 refused=0 written=0 written_mb=0.0 write_failed=0 no_blob_from_host=0 queue_now=0 queue_peak=0 writes=0 in 0.0 ms, longest 0.0 ms get_cached_blob=1 in 554.4 ms, longest 554.4 ms reads=1 in 2942.1 ms, longest 2942.1 ms create_with_blob=compute 0 in 0.0 ms, longest 0.0 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 0 in 0.0 ms, longest 0.0 ms create_without=compute 0 in 0.0 ms, longest 0.0 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 0 in 0.0 ms, longest 0.0 ms blob_mb=compute 0; graphics 1; mesh 0
+case 28: pipeline p3 of [4444444444444444, c0a7fe77b1862e10, 5555555555555555]
+case 29: drops:
+case 30: translate compute ok lds 0/0 kills 0 reads 0/0/1
+  as 1a43ce66fbeffd91
+case 31: blobs refused -2147024809
+case 32: make p3 without
+case 33: translate pixel ok lds 0/0 kills 0 reads 0/0/0
+  as 78d40b228fdb9659
+case 34: translate compute ok lds 0/1 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=02efd8ddb5087a66 made=0 left=1
+  as 02efd8ddb5087a66
+case 35: note_drop p0
+  capture 0: DROPPED refused []
+case 36: frame 5
+case 37: make p0 with a host pipeline
+  made before
+case 38: note_drop p2
+  capture 0: DROPPED being made
+case 39: translate compute ok lds 3/3 kills 0 reads 2/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=68bb4336eae288dc made=3 left=3
+  as 68bb4336eae288dc
+case 40: translate pixel fails lds 0/3 kills 0 reads 0/2/1
+  as 1cdb1aa594d9fdbe
+case 41: blobs time 1 kind 2 2895545 us
+case 42: note_why list closed
+  capture 0: DROPPED list closed
+case 43: pipeline p4 of [280967ad158cee0b, 4444444444444444, 6666666666666666]
+case 44: translate pixel ok lds 2/0 kills 1 reads 0/2/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=46e1e1ec780beee2 made=2 left=0
+killed lanes go on with their quad hash=46e1e1ec780beee2 kills=1
+  as 46e1e1ec780beee2
+case 45: blobs refused 0
+case 46: note_drop p0
+  capture 0: DROPPED refused []
+case 47: make p1 without
+case 48: frame 5
+case 49: translate pixel ok lds 3/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=cf2566f1296b0e9c made=3 left=0
+  as cf2566f1296b0e9c
+case 50: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 51: frame 7
+case 52: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 3 (9 reads); compute programs sampling by gradients from their quads 1 (2 samples); compute programs permuting within each half of a wave of 64 1 (1 permutes)
+case 53: note_why_of p1 indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature | 5555555555555555 | fedcba9876543210
+case 54: note_why_of p4 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs | 280967ad158cee0b | 4444444444444444 | 6666666666666666
+case 55: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 56: note_drop p0
+  capture 0: DROPPED refused []
+case 57: translate pixel ok lds 0/1 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=cf9fba4f2cfa8379 made=0 left=1
+  as cf9fba4f2cfa8379
+case 58: note_drop none
+  capture 0: DROPPED no pipeline set
+case 59: translate compute fails lds 0/0 kills 0 reads 0/0/0
+  as 00f002e23b1ac056
+case 60: translate compute ok lds 0/0 kills 0 reads 0/0/0
+  as ad616b5b286d2bb7
+case 61: note_drop p2
+  capture 0: DROPPED being made
+case 62: make p3 without
+  made before
+case 63: translate vertex ok lds 0/3 kills 0 reads 0/2/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=b7e03aa5d6f6b944 made=0 left=3
+  as b7e03aa5d6f6b944
+case 64: make p2 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=3 first=4 last=7 shaders=
+case 65: blobs time 4 kind 0 1599529 us
+case 66: note_drop p3
+  capture 0: DROPPED vertex 4444444444444444 + pixel c0a7fe77b1862e10 | 4444444444444444 | c0a7fe77b1862e10 | 5555555555555555
+case 67: note_drop p2
+case 68: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 69: translate vertex fails lds 0/0 kills 0 reads 3/4/0
+  as 3daf07e84f77dd90
+case 70: note_drop p4
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=7 lasting=true shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, vertex 4444444444444444 _Wrapped, pixel 6666666666666666 ?
+  capture 0: DROPPED being made | 280967ad158cee0b | 4444444444444444 | 6666666666666666
+case 71: note_drop p3
+  capture 0: DROPPED vertex 4444444444444444 + pixel c0a7fe77b1862e10 | 4444444444444444 | c0a7fe77b1862e10 | 5555555555555555
+case 72: blobs refused 0
+case 73: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 1 translated since the start, 1 kills in them (each named in a line "killed lanes go on with their quad")
+case 74: note_drop p4
+  capture 0: DROPPED being made | 280967ad158cee0b | 4444444444444444 | 6666666666666666
+case 75: translate pixel ok lds 0/2 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=dd013f805fbf6aa6 made=0 left=2
+  as dd013f805fbf6aa6
+case 76: note_drop p4
+  capture 0: DROPPED being made | 280967ad158cee0b | 4444444444444444 | 6666666666666666
+case 77: drops:
+  being made: 5
+  refused []: 3
+  indirect kind 3: no signature: 2
+  vertex 4444444444444444 + pixel c0a7fe77b1862e10: 2
+  Ä non-ascii: 2
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  list closed: 1
+  no pipeline set: 1
+case 78: pipeline p5 of [2222222222222222]
+case 79: note_drop p0
+  capture 0: DROPPED refused []
+case 80: pipeline p6 of [2222222222222222, c0a7fe77b1862e10, 0123456789abcdef]
+case 81: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 82: pipeline p7 of [1111111111111111]
+case 83: report 4
+compute programs whose console waves are two host waves meeting around their LDS accesses: 10 translated since the start, 15 meetings made in them and 13 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 3 (9 reads); compute programs sampling by gradients from their quads 2 (4 samples); compute programs permuting within each half of a wave of 64 1 (1 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 1 translated since the start, 1 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=0 made_without=1 no_entry=0 damaged=0 refused=3 (1 with 0x80070057, 2 with 0x0) written=0 written_mb=0.0 write_failed=0 no_blob_from_host=0 queue_now=0 queue_peak=0 writes=0 in 0.0 ms, longest 0.0 ms get_cached_blob=2 in 3450.0 ms, longest 2895.5 ms reads=1 in 2942.1 ms, longest 2942.1 ms create_with_blob=compute 0 in 0.0 ms, longest 0.0 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 0 in 0.0 ms, longest 0.0 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 0 in 0.0 ms, longest 0.0 ms blob_mb=compute 0; graphics 1; mesh 0
+case 84: make p4 without
+pipeline: made after draws or dispatches with it were dropped while it was being made count=3 first=7 last=7 shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, vertex 4444444444444444 _Wrapped, pixel 6666666666666666 ?
+case 85: note_drop none
+  capture 0: DROPPED no pipeline set
+case 86: drops:
+  no pipeline set: 1
+  refused []: 1
+  Ä non-ascii: 1
+case 87: blobs refused 0
+case 88: pipeline p8 of [5555555555555555]
+case 89: blobs time 0 kind 1 2290652 us
+case 90: note_drop p1
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210
+case 91: drops:
+  skipped shader fedcba9876543210: 1
+case 92: pipeline p9 of [280967ad158cee0b, 3333333333333333, c0a7fe77b1862e10]
+case 93: blobs bytes kind 1 + 250000
+case 94: pipeline p10 of [fedcba9876543210]
+case 95: note_drop p3
+  capture 0: DROPPED vertex 4444444444444444 + pixel c0a7fe77b1862e10 | 4444444444444444 | c0a7fe77b1862e10 | 5555555555555555
+case 96: blobs bytes kind 1 + 1500000
+case 97: note_drop p9
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=7 lasting=true shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, compute 3333333333333333 x_Wrapped, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+  capture 0: DROPPED being made | 280967ad158cee0b | 3333333333333333 | c0a7fe77b1862e10
+case 98: translate compute ok lds 0/3 kills 3 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=e8d2a7642400e4e2 made=0 left=3
+  as e8d2a7642400e4e2
+case 99: note_drop p10
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 100: drops:
+  being made: 1
+  skipped shader fedcba9876543210: 1
+  vertex 4444444444444444 + pixel c0a7fe77b1862e10: 1
+case 101: blobs time 3 kind 2 1908639 us
+case 102: note_drop none
+  capture 0: DROPPED no pipeline set
+case 103: make p10 with a host pipeline
+case 104: note_drop p10
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 105: blobs refused 1
+case 106: frame 9
+case 107: pipeline p11 of [2222222222222222, 0123456789abcdef, c0a7fe77b1862e10] (builder)
+case 108: pipeline p12 of [1111111111111111, 1111111111111111]
+case 109: note_drop p1
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210
+case 110: pipeline p13 of []
+case 111: pipeline p14 of [fedcba9876543210, 280967ad158cee0b]
+case 112: translate compute ok lds 0/0 kills 0 reads 3/0/1
+  as d7ec5d10cf536293
+case 113: blobs refused -2005270523
+case 114: blobs bytes kind 0 + 750000
+case 115: translate vertex fails lds 0/2 kills 0 reads 4/0/0
+  as 84e1065c96ad270a
+case 116: note_drop p14
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210 | 280967ad158cee0b
+case 117: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 118: pipeline p15 of [5555555555555555, 2222222222222222]
+case 119: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 4 (12 reads); compute programs sampling by gradients from their quads 2 (4 samples); compute programs permuting within each half of a wave of 64 2 (2 permutes)
+case 120: note_drop p12
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=9 lasting=false shaders=vertex 1111111111111111 PS_Shadow_abc123_Wrapped, vertex 1111111111111111 PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | 1111111111111111 | 1111111111111111
+case 121: blobs time 2 kind 2 2575591 us
+case 122: translate pixel ok lds 0/0 kills 2 reads 0/0/0
+killed lanes go on with their quad hash=8bb5aade6210d856 kills=2
+  as 8bb5aade6210d856
+case 123: note_drop p6
+  capture 0: DROPPED skipped shader 0123456789abcdef | 2222222222222222 | c0a7fe77b1862e10 | 0123456789abcdef
+case 124: note_drop p0
+  capture 0: DROPPED refused []
+case 125: note_drop p6
+  capture 0: DROPPED skipped shader 0123456789abcdef | 2222222222222222 | c0a7fe77b1862e10 | 0123456789abcdef
+case 126: note_why list closed
+  capture 0: DROPPED list closed
+case 127: blobs count 3 + 9703170
+case 128: pipeline p16 of [2222222222222222, 280967ad158cee0b]
+case 129: frame 10
+case 130: blobs count 3 + 6172500
+case 131: make p3 without
+  made before
+case 132: pipeline p17 of []
+case 133: translate compute ok lds 0/0 kills 1 reads 0/0/2
+  as fd2b8cc5ee92ca81
+case 134: note_why_of p3 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 4444444444444444 | c0a7fe77b1862e10 | 5555555555555555
+case 135: frame 12
+case 136: pipeline p18 of [280967ad158cee0b, 3333333333333333]
+case 137: pipeline p19 of [5555555555555555, fedcba9876543210, 0123456789abcdef]
+case 138: blobs time 4 kind 2 486366 us
+case 139: note_drop none
+  capture 0: DROPPED no pipeline set
+case 140: note_drop p5
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=12 lasting=false shaders=pixel 2222222222222222 ?
+  capture 0: DROPPED being made | 2222222222222222
+case 141: blobs time 2 kind 2 1425932 us
+case 142: pipeline p20 of [6666666666666666, 5555555555555555, 280967ad158cee0b]
+case 143: make p12 without
+pipeline: made after draws or dispatches with it were dropped while it was being made count=1 first=9 last=9 shaders=vertex 1111111111111111 PS_Shadow_abc123_Wrapped, vertex 1111111111111111 PS_Shadow_abc123_Wrapped
+case 144: note_drop p1
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210
+case 145: make p15 without
+case 146: note_why_of p3 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | 4444444444444444 | c0a7fe77b1862e10 | 5555555555555555
+case 147: pipeline p21 of [5555555555555555]
+case 148: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 11 translated since the start, 15 meetings made in them and 16 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 149: note_drop p15
+  capture 0: DROPPED pixel 2222222222222222 | 5555555555555555 | 2222222222222222
+case 150: translate vertex ok lds 2/1 kills 3 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=d143e6cfba83295a made=2 left=1
+  as d143e6cfba83295a
+case 151: note_why_of p0 indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 152: make p20 with a host pipeline
+case 153: make p11 with a host pipeline
+case 154: translate vertex ok lds 3/0 kills 3 reads 0/0/4
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=b2fc66fc055c2873 made=3 left=0
+  as b2fc66fc055c2873
+case 155: note_drop p2
+case 156: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 157: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 158: blobs count 6 + 4246680
+case 159: drops:
+  skipped shader fedcba9876543210: 4
+  being made: 2
+  dispatch: no root signature: 2
+  indirect kind 3: no signature: 2
+  no pipeline set: 2
+  skipped shader 0123456789abcdef: 2
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  list closed: 1
+  pixel 2222222222222222: 1
+  refused []: 1
+  Ä non-ascii: 1
+case 160: blobs count 5 + 11456160
+case 161: translate compute ok lds 1/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=550e457f43046dfe made=1 left=0
+  as 550e457f43046dfe
+case 162: drops:
+case 163: blobs count 7 + 7308240
+case 164: note_drop none
+  capture 0: DROPPED no pipeline set
+case 165: frame 12
+case 166: note_drop p6
+  capture 0: DROPPED skipped shader 0123456789abcdef | 2222222222222222 | c0a7fe77b1862e10 | 0123456789abcdef
+case 167: note_drop p10
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 168: note_why list closed
+  capture 0: DROPPED list closed
+case 169: drops:
+  list closed: 1
+  no pipeline set: 1
+  skipped shader 0123456789abcdef: 1
+  skipped shader fedcba9876543210: 1
+case 170: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 171: blobs bytes kind 0 + 1750000
+case 172: blobs time 0 kind 0 1805056 us
+case 173: note_why_of p9 indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature | 280967ad158cee0b | 3333333333333333 | c0a7fe77b1862e10
+case 174: pipeline p22 of [4444444444444444, c0a7fe77b1862e10]
+case 175: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 176: frame 13
+case 177: translate compute ok lds 0/0 kills 0 reads 0/0/0
+  as 777d6dc0f1e4b4f8
+case 178: blobs count 2 + 4246680
+case 179: note_drop p17
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=13 lasting=false shaders=
+  capture 0: DROPPED being made
+case 180: frame 15
+case 181: translate compute fails lds 0/3 kills 0 reads 0/0/0
+  as d65688f1d389e41a
+case 182: blobs bytes kind 0 + 1750000
+case 183: pipeline p23 of [2222222222222222]
+case 184: blobs time 3 kind 0 2921552 us
+case 185: note_drop p9
+  capture 0: DROPPED being made | 280967ad158cee0b | 3333333333333333 | c0a7fe77b1862e10
+case 186: translate vertex ok lds 3/0 kills 4 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=ea4a3d18626394a1 made=3 left=0
+  as ea4a3d18626394a1
+case 187: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 188: translate vertex ok lds 3/0 kills 4 reads 4/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=0d6881ce8b5a6f26 made=3 left=0
+  as 0d6881ce8b5a6f26
+case 189: blobs count 7 + 4542960
+case 190: pipeline p24 of [c0a7fe77b1862e10, 3333333333333333]
+case 191: note_drop p14
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210 | 280967ad158cee0b
+case 192: translate pixel fails lds 0/1 kills 0 reads 4/4/3
+  as cdfacdcd85c2f727
+case 193: translate compute fails lds 3/0 kills 0 reads 0/0/2
+  as b9cf4030f84c8530
+case 194: drops:
+  being made: 2
+  Ä non-ascii: 2
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  indirect kind 3: no signature: 1
+  skipped shader fedcba9876543210: 1
+case 195: pipeline p25 of [6666666666666666]
+case 196: drops:
+case 197: pipeline p26 of [280967ad158cee0b]
+case 198: make p9 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=2 first=7 last=15 shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, compute 3333333333333333 x_Wrapped, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+case 199: pipeline p27 of [2222222222222222, 280967ad158cee0b, 2222222222222222]
+case 200: pipeline p28 of [1111111111111111]
+case 201: make p2 with a host pipeline
+  made before
+case 202: make p3 with a host pipeline
+  made before
+case 203: make p19 without
+case 204: blobs bytes kind 0 + 1250000
+case 205: note_drop none
+  capture 0: DROPPED no pipeline set
+case 206: translate vertex fails lds 0/0 kills 0 reads 0/0/3
+  as a321026901f81651
+case 207: blobs count 1 + 7234170
+case 208: blobs time 2 kind 2 383336 us
+case 209: note_why_of p8 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 5555555555555555
+case 210: drops:
+  dispatch: no root signature: 1
+  no pipeline set: 1
+case 211: note_why_of p0 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 212: frame 15
+case 213: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+case 214: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 16 translated since the start, 27 meetings made in them and 17 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 215: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 2 translated since the start, 3 kills in them (each named in a line "killed lanes go on with their quad")
+case 216: pipeline p29 of [5555555555555555, fedcba9876543210]
+case 217: frame 16
+case 218: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 219: note_why_of p14 list closed
+  capture 0: DROPPED list closed | fedcba9876543210 | 280967ad158cee0b
+case 220: translate vertex fails lds 0/0 kills 0 reads 0/0/0
+  as 4d7227e675e07440
+case 221: make p23 with a host pipeline
+case 222: translate compute fails lds 0/0 kills 0 reads 0/0/0
+  as 9d8ebd924c6d9439
+case 223: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 224: blobs count 5 + 8048940
+case 225: translate compute fails lds 1/0 kills 0 reads 0/0/0
+  as cceaba04d2848295
+case 226: make p4 without
+  made before
+case 227: blobs time 4 kind 2 2227431 us
+case 228: make p9 with a host pipeline
+  made before
+case 229: pipeline p30 of [5555555555555555, 5555555555555555, c0a7fe77b1862e10] (builder)
+case 230: make p0 with a host pipeline
+  made before
+case 231: drops:
+  indirect kind 3: no signature: 1
+  list closed: 1
+  Ä non-ascii: 1
+case 232: blobs time 0 kind 1 783562 us
+case 233: make p29 with a host pipeline
+case 234: pipeline p31 of [fedcba9876543210, 6666666666666666]
+case 235: note_drop p9
+case 236: drops:
+case 237: blobs refused 1
+case 238: note_why_of p23 indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature | 2222222222222222
+case 239: note_drop p29
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210
+case 240: frame 17
+case 241: blobs refused -2005270523
+case 242: blobs count 2 + 9987105
+case 243: blobs time 3 kind 2 434562 us
+case 244: translate pixel ok lds 0/0 kills 0 reads 0/3/0
+  as e27250566b24ad77
+case 245: note_drop p24
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=17 lasting=true shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped, compute 3333333333333333 x_Wrapped
+  capture 0: DROPPED being made | c0a7fe77b1862e10 | 3333333333333333
+case 246: make p3 with a host pipeline
+  made before
+case 247: note_drop p2
+case 248: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 249: blobs count 3 + 8950125
+case 250: note_why zz last
+  capture 0: DROPPED zz last
+case 251: note_drop p31
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210 | 6666666666666666
+case 252: drops:
+  skipped shader fedcba9876543210: 2
+  being made: 1
+  dispatch: no root signature: 1
+  indirect kind 3: no signature: 1
+  zz last: 1
+case 253: translate compute fails lds 0/0 kills 3 reads 0/0/0
+  as ccffc50ec554da2b
+case 254: note_drop p6
+  capture 0: DROPPED skipped shader 0123456789abcdef | 2222222222222222 | c0a7fe77b1862e10 | 0123456789abcdef
+case 255: drops:
+  skipped shader 0123456789abcdef: 1
+case 256: drops:
+case 257: translate compute ok lds 0/2 kills 0 reads 0/4/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=2b224aae0d5ebb07 made=0 left=2
+  as 2b224aae0d5ebb07
+case 258: blobs count 3 + 9283440
+case 259: blobs count 0 + 10666080
+case 260: translate vertex ok lds 4/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=dbe6dfa8cbe7fbac made=4 left=0
+  as dbe6dfa8cbe7fbac
+case 261: make p26 without
+case 262: frame 18
+case 263: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 2 translated since the start, 3 kills in them (each named in a line "killed lanes go on with their quad")
+case 264: drops:
+case 265: note_drop p21
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=18 lasting=true shaders=compute 5555555555555555 VS_Main_Wrapped
+  capture 0: DROPPED being made | 5555555555555555
+case 266: note_why_of p1 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs | 5555555555555555 | fedcba9876543210
+case 267: note_drop p21
+  capture 0: DROPPED being made | 5555555555555555
+case 268: translate vertex ok lds 0/0 kills 0 reads 2/0/0
+  as 58b2a82f3caecf4a
+case 269: pipeline p32 of [3333333333333333, c0a7fe77b1862e10]
+case 270: pipeline p33 of [280967ad158cee0b]
+case 271: blobs bytes kind 0 + 0
+case 272: note_drop none
+  capture 0: DROPPED no pipeline set
+case 273: make p9 with a host pipeline
+  made before
+case 274: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 6 (18 reads); compute programs sampling by gradients from their quads 4 (11 samples); compute programs permuting within each half of a wave of 64 4 (8 permutes)
+case 275: translate pixel ok lds 0/1 kills 5 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=f62f61ffce50518c made=0 left=1
+killed lanes go on with their quad hash=f62f61ffce50518c kills=5
+  as f62f61ffce50518c
+case 276: note_drop p9
+case 277: drops:
+  being made: 2
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  no pipeline set: 1
+case 278: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 279: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 19 translated since the start, 31 meetings made in them and 20 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 280: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 19 translated since the start, 31 meetings made in them and 20 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 281: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 6 (18 reads); compute programs sampling by gradients from their quads 4 (11 samples); compute programs permuting within each half of a wave of 64 4 (8 permutes)
+case 282: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 283: pipeline p34 of [280967ad158cee0b]
+case 284: blobs time 1 kind 2 88719 us
+case 285: translate pixel ok lds 0/3 kills 0 reads 2/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=8e79f32eef4492c3 made=0 left=3
+  as 8e79f32eef4492c3
+case 286: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  Ä non-ascii: 1
+case 287: translate pixel ok lds 1/0 kills 0 reads 0/1/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=6d717a2e7c9794b3 made=1 left=0
+  as 6d717a2e7c9794b3
+case 288: blobs time 3 kind 0 1753681 us
+case 289: note_why_of p15 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | 5555555555555555 | 2222222222222222
+case 290: blobs refused 0
+case 291: translate pixel ok lds 0/0 kills 0 reads 0/0/2
+  as 08713d7c8bb6836b
+case 292: note_why_of p29 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs | 5555555555555555 | fedcba9876543210
+case 293: note_drop p2
+case 294: note_why_of p24 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | c0a7fe77b1862e10 | 3333333333333333
+case 295: blobs refused -2147024809
+case 296: make p34 without
+case 297: blobs refused -2147024809
+case 298: blobs refused -2147024809
+case 299: translate compute ok lds 0/0 kills 0 reads 0/0/3
+  as 9eb8d57e6252d9f8
+case 300: translate vertex ok lds 4/1 kills 0 reads 3/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=7693953041c68cc9 made=4 left=1
+  as 7693953041c68cc9
+case 301: note_drop p21
+  capture 0: DROPPED being made | 5555555555555555
+case 302: translate compute ok lds 0/0 kills 0 reads 0/0/2
+  as 28bb4ea497f1b524
+case 303: make p27 with a host pipeline
+case 304: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 22 translated since the start, 36 meetings made in them and 24 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 305: translate pixel fails lds 4/0 kills 4 reads 0/3/0
+  as 56a80d7adc9f48e7
+case 306: pipeline p35 of [c0a7fe77b1862e10, 6666666666666666, 3333333333333333]
+case 307: pipeline p36 of [5555555555555555, 6666666666666666]
+case 308: pipeline p37 of [fedcba9876543210]
+case 309: blobs bytes kind 2 + 1000000
+case 310: make p12 without
+  made before
+case 311: translate pixel fails lds 0/3 kills 0 reads 2/0/0
+  as d7c0bb8895c28e24
+case 312: make p5 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=1 first=12 last=12 shaders=pixel 2222222222222222 ?
+case 313: note_drop p20
+case 314: pipeline p38 of [0123456789abcdef, 0123456789abcdef, fedcba9876543210]
+case 315: make p10 with a host pipeline
+  made before
+case 316: drops:
+  Ä non-ascii: 2
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  being made: 1
+case 317: pipeline p39 of [3333333333333333]
+case 318: pipeline p40 of [1111111111111111]
+case 319: drops:
+case 320: make p13 with a host pipeline
+case 321: note_why_of p28 list closed
+  capture 0: DROPPED list closed | 1111111111111111
+case 322: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 8 (23 reads); compute programs sampling by gradients from their quads 5 (12 samples); compute programs permuting within each half of a wave of 64 7 (15 permutes)
+case 323: blobs count 1 + 6283605
+case 324: make p27 with a host pipeline
+  made before
+case 325: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 22 translated since the start, 36 meetings made in them and 24 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 326: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 8 (23 reads); compute programs sampling by gradients from their quads 5 (12 samples); compute programs permuting within each half of a wave of 64 7 (15 permutes)
+case 327: translate vertex ok lds 0/1 kills 0 reads 0/0/1
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=73b2da5dd48f8101 made=0 left=1
+  as 73b2da5dd48f8101
+case 328: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 3 translated since the start, 8 kills in them (each named in a line "killed lanes go on with their quad")
+case 329: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 8 (23 reads); compute programs sampling by gradients from their quads 5 (12 samples); compute programs permuting within each half of a wave of 64 8 (16 permutes)
+case 330: note_why_of p36 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs | 5555555555555555 | 6666666666666666
+case 331: make p40 without
+case 332: make p39 without
+case 333: pipeline p41 of [4444444444444444]
+case 334: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  list closed: 1
+case 335: blobs refused -2005270523
+case 336: translate vertex ok lds 0/0 kills 0 reads 2/0/0
+  as 209d7b5bafdeeb39
+case 337: translate vertex ok lds 3/3 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=48e54260d9583c77 made=3 left=3
+  as 48e54260d9583c77
+case 338: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 339: make p31 with a host pipeline
+case 340: note_drop p13
+case 341: make p2 with a host pipeline
+  made before
+case 342: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 343: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  Ä non-ascii: 1
+case 344: make p6 without
+case 345: pipeline p42 of []
+case 346: pipeline p43 of [2222222222222222, 3333333333333333, 2222222222222222]
+case 347: report 4
+compute programs whose console waves are two host waves meeting around their LDS accesses: 24 translated since the start, 39 meetings made in them and 28 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 9 (25 reads); compute programs sampling by gradients from their quads 5 (12 samples); compute programs permuting within each half of a wave of 64 8 (16 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 3 translated since the start, 8 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=4 made_without=3 no_entry=10666080 damaged=13517775 refused=13 (4 with 0x80070057, 3 with 0x887a0005, 4 with 0x0, 2 with 0x1) written=14233785 written_mb=34.1 write_failed=0 no_blob_from_host=19505100 queue_now=4246680 queue_peak=11851200 writes=3 in 4879.3 ms, longest 2290.7 ms get_cached_blob=3 in 3538.7 ms, longest 2895.5 ms reads=4 in 7327.0 ms, longest 2942.1 ms create_with_blob=compute 2 in 4675.2 ms, longest 2921.6 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2343.2 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2713.8 ms, longest 2227.4 ms blob_mb=compute 6; graphics 3; mesh 1
+case 348: blobs bytes kind 1 + 500000
+case 349: blobs time 2 kind 0 2923541 us
+case 350: make p27 without
+  made before
+case 351: make p11 with a host pipeline
+  made before
+case 352: make p4 with a host pipeline
+  made before
+case 353: note_drop p41
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=18 lasting=false shaders=vertex 4444444444444444 _Wrapped
+  capture 0: DROPPED being made | 4444444444444444
+case 354: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 3 translated since the start, 8 kills in them (each named in a line "killed lanes go on with their quad")
+case 355: make p43 with a host pipeline
+case 356: blobs bytes kind 1 + 1250000
+case 357: pipeline p44 of [0123456789abcdef]
+case 358: note_why_of p9 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | 280967ad158cee0b | 3333333333333333 | c0a7fe77b1862e10
+case 359: note_drop p22
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=18 lasting=true shaders=vertex 4444444444444444 _Wrapped, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+  capture 0: DROPPED being made | 4444444444444444 | c0a7fe77b1862e10
+case 360: blobs refused 0
+case 361: frame 20
+case 362: frame 22
+case 363: frame 22
+case 364: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 3 translated since the start, 8 kills in them (each named in a line "killed lanes go on with their quad")
+case 365: note_drop p37
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 366: blobs refused 1
+case 367: blobs bytes kind 0 + 250000
+case 368: report 4
+compute programs whose console waves are two host waves meeting around their LDS accesses: 24 translated since the start, 39 meetings made in them and 28 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 9 (25 reads); compute programs sampling by gradients from their quads 5 (12 samples); compute programs permuting within each half of a wave of 64 8 (16 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 3 translated since the start, 8 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=4 made_without=3 no_entry=10666080 damaged=13517775 refused=15 (4 with 0x80070057, 3 with 0x887a0005, 5 with 0x0, 3 with 0x1) written=14233785 written_mb=34.1 write_failed=0 no_blob_from_host=19505100 queue_now=4246680 queue_peak=11851200 writes=3 in 4879.3 ms, longest 2290.7 ms get_cached_blob=3 in 3538.7 ms, longest 2895.5 ms reads=5 in 10250.5 ms, longest 2942.1 ms create_with_blob=compute 2 in 4675.2 ms, longest 2921.6 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2343.2 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2713.8 ms, longest 2227.4 ms blob_mb=compute 6; graphics 4; mesh 1
+case 369: drops:
+  being made: 2
+  skipped shader fedcba9876543210: 1
+  Ä non-ascii: 1
+case 370: blobs refused -2005270523
+case 371: note_drop p1
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210
+case 372: pipeline p45 of [2222222222222222, 1111111111111111]
+case 373: note_drop p25
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=22 lasting=false shaders=pixel 6666666666666666 ?
+  capture 0: DROPPED being made | 6666666666666666
+case 374: note_drop p44
+  capture 0: DROPPED skipped shader 0123456789abcdef | 0123456789abcdef
+case 375: note_drop p4
+  capture 0: DROPPED vertex 4444444444444444 | 280967ad158cee0b | 4444444444444444 | 6666666666666666
+case 376: translate vertex ok lds 0/0 kills 0 reads 0/0/0
+  as 1dbcd430a11f9bf3
+case 377: translate pixel ok lds 3/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=a1383c9db9fda64c made=3 left=0
+  as a1383c9db9fda64c
+case 378: translate vertex ok lds 0/0 kills 3 reads 2/0/0
+  as cdd289078ef58941
+case 379: pipeline p46 of [1111111111111111]
+case 380: drops:
+  being made: 1
+  skipped shader 0123456789abcdef: 1
+  skipped shader fedcba9876543210: 1
+  vertex 4444444444444444: 1
+case 381: translate pixel fails lds 0/0 kills 0 reads 0/0/0
+  as a459b8ac5bc93fef
+case 382: frame 22
+case 383: note_why_of p40 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | 1111111111111111
+case 384: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 10 (27 reads); compute programs sampling by gradients from their quads 5 (12 samples); compute programs permuting within each half of a wave of 64 8 (16 permutes)
+case 385: drops:
+  Ä non-ascii: 1
+case 386: translate compute ok lds 0/0 kills 0 reads 0/0/0
+  as daa273ae7fec8134
+case 387: pipeline p47 of [280967ad158cee0b, 2222222222222222]
+case 388: translate pixel ok lds 2/2 kills 1 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=2717aa8945ac2338 made=2 left=2
+killed lanes go on with their quad hash=2717aa8945ac2338 kills=1
+  as 2717aa8945ac2338
+case 389: note_why zz last
+  capture 0: DROPPED zz last
+case 390: translate compute ok lds 0/3 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=3e106c933c766c1b made=0 left=3
+  as 3e106c933c766c1b
+case 391: note_drop p23
+case 392: drops:
+  zz last: 1
+case 393: pipeline p48 of [1111111111111111]
+case 394: pipeline p49 of [6666666666666666, c0a7fe77b1862e10, 0123456789abcdef] (builder)
+case 395: blobs count 0 + 8900745
+case 396: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 27 translated since the start, 44 meetings made in them and 33 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 397: note_drop p26
+  capture 0: DROPPED refused [pixel 280967ad158cee0b] | 280967ad158cee0b
+case 398: note_drop p15
+  capture 0: DROPPED pixel 2222222222222222 | 5555555555555555 | 2222222222222222
+case 399: frame 24
+case 400: blobs refused 0
+case 401: blobs refused -2005270523
+case 402: blobs bytes kind 1 + 750000
+case 403: note_drop p1
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210
+case 404: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=4 made_without=3 no_entry=19566825 damaged=13517775 refused=18 (4 with 0x80070057, 5 with 0x887a0005, 6 with 0x0, 3 with 0x1) written=14233785 written_mb=34.1 write_failed=0 no_blob_from_host=19505100 queue_now=4246680 queue_peak=11851200 writes=3 in 4879.3 ms, longest 2290.7 ms get_cached_blob=3 in 3538.7 ms, longest 2895.5 ms reads=5 in 10250.5 ms, longest 2942.1 ms create_with_blob=compute 2 in 4675.2 ms, longest 2921.6 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2343.2 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2713.8 ms, longest 2227.4 ms blob_mb=compute 6; graphics 5; mesh 1
+case 405: translate pixel ok lds 0/0 kills 0 reads 0/4/0
+  as 988af7cb652270f5
+case 406: note_drop p49
+  capture 0: DROPPED skipped shader 0123456789abcdef | 6666666666666666 (the structure builder's) | c0a7fe77b1862e10 (the structure builder's) | 0123456789abcdef (the structure builder's)
+case 407: translate vertex ok lds 4/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=09e0238538d9b2b1 made=4 left=0
+  as 09e0238538d9b2b1
+case 408: blobs refused -2147024809
+case 409: translate vertex fails lds 0/0 kills 4 reads 0/0/0
+  as 6515ad0bc65fc23d
+case 410: translate vertex ok lds 0/1 kills 5 reads 0/3/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=97454a84e11f868f made=0 left=1
+  as 97454a84e11f868f
+case 411: make p7 without
+case 412: note_why_of p0 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 413: note_drop p27
+case 414: note_drop p31
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210 | 6666666666666666
+case 415: translate vertex ok lds 0/0 kills 0 reads 0/0/0
+  as b80bc15070f9b554
+case 416: frame 26
+case 417: note_drop p13
+case 418: translate compute ok lds 0/0 kills 2 reads 0/0/0
+  as 490c1642a0327997
+case 419: translate pixel ok lds 0/0 kills 0 reads 0/4/1
+  as 2eb3dec845ae4384
+case 420: note_drop none
+  capture 0: DROPPED no pipeline set
+case 421: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 422: note_drop p42
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=false shaders=
+  capture 0: DROPPED being made
+case 423: note_drop p18
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=true shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, compute 3333333333333333 x_Wrapped
+  capture 0: DROPPED being made | 280967ad158cee0b | 3333333333333333
+case 424: blobs bytes kind 0 + 500000
+case 425: blobs time 0 kind 0 637282 us
+case 426: note_drop p38
+  capture 0: DROPPED skipped shader 0123456789abcdef | 0123456789abcdef | 0123456789abcdef | fedcba9876543210
+case 427: blobs count 0 + 7345275
+case 428: note_drop p21
+  capture 0: DROPPED being made | 5555555555555555
+case 429: note_drop p45
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=false shaders=pixel 2222222222222222 ?, vertex 1111111111111111 PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | 2222222222222222 | 1111111111111111
+case 430: blobs count 3 + 3555360
+case 431: make p6 without
+  made before
+case 432: pipeline p50 of [fedcba9876543210, 2222222222222222, 4444444444444444]
+case 433: pipeline p51 of [2222222222222222]
+case 434: drops:
+  being made: 4
+  skipped shader 0123456789abcdef: 2
+  skipped shader fedcba9876543210: 2
+  dispatch: no root signature: 1
+  no pipeline set: 1
+  pixel 2222222222222222: 1
+  refused [pixel 280967ad158cee0b]: 1
+  Ä non-ascii: 1
+case 435: note_drop p47
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=true shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, pixel 2222222222222222 ?
+  capture 0: DROPPED being made | 280967ad158cee0b | 2222222222222222
+case 436: pipeline p52 of [4444444444444444, fedcba9876543210, 4444444444444444] (builder)
+case 437: translate compute ok lds 3/1 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=1df6d7831fddd948 made=3 left=1
+  as 1df6d7831fddd948
+case 438: translate compute ok lds 0/0 kills 2 reads 0/4/0
+  as 371f7f7f911d05b0
+case 439: note_drop p21
+  capture 0: DROPPED being made | 5555555555555555
+case 440: pipeline p53 of [3333333333333333, 4444444444444444, 2222222222222222] (builder)
+case 441: blobs count 5 + 7295895
+case 442: note_drop p35
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=true shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped, pixel 6666666666666666 ?, compute 3333333333333333 x_Wrapped
+  capture 0: DROPPED being made | c0a7fe77b1862e10 | 6666666666666666 | 3333333333333333
+case 443: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 444: pipeline p54 of [4444444444444444, 2222222222222222]
+case 445: note_why_of p3 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | 4444444444444444 | c0a7fe77b1862e10 | 5555555555555555
+case 446: blobs bytes kind 2 + 1750000
+case 447: translate compute ok lds 0/0 kills 0 reads 2/2/2
+  as 30b69d9fd60116fe
+case 448: make p19 with a host pipeline
+  made before
+case 449: note_why_of p48 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 1111111111111111
+case 450: note_drop p21
+  capture 0: DROPPED being made | 5555555555555555
+case 451: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 452: note_drop p41
+  capture 0: DROPPED being made | 4444444444444444
+case 453: note_why_of p20 list closed
+  capture 0: DROPPED list closed | 6666666666666666 | 5555555555555555 | 280967ad158cee0b
+case 454: note_drop p43
+case 455: frame 26
+case 456: note_drop p33
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=true shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | 280967ad158cee0b
+case 457: make p54 with a host pipeline
+case 458: drops:
+  being made: 6
+  dispatch: no root signature: 2
+  Ä non-ascii: 2
+  list closed: 1
+case 459: pipeline p55 of [6666666666666666]
+case 460: blobs refused -2147024809
+case 461: blobs refused -2005270523
+case 462: pipeline p56 of [6666666666666666, 280967ad158cee0b, c0a7fe77b1862e10] (builder)
+case 463: pipeline p57 of []
+case 464: frame 26
+case 465: note_why_of p21 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 5555555555555555
+case 466: pipeline p58 of [5555555555555555, 5555555555555555]
+case 467: make p58 with a host pipeline
+case 468: make p5 without
+  made before
+case 469: drops:
+  dispatch: no root signature: 1
+case 470: note_drop p32
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=true shaders=compute 3333333333333333 x_Wrapped, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+  capture 0: DROPPED being made | 3333333333333333 | c0a7fe77b1862e10
+case 471: blobs count 6 + 12307965
+case 472: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=4 made_without=3 no_entry=26912100 damaged=13517775 refused=21 (6 with 0x80070057, 6 with 0x887a0005, 6 with 0x0, 3 with 0x1) written=14233785 written_mb=37.7 write_failed=0 no_blob_from_host=26800995 queue_now=16554645 queue_peak=11851200 writes=4 in 5516.6 ms, longest 2290.7 ms get_cached_blob=3 in 3538.7 ms, longest 2895.5 ms reads=5 in 10250.5 ms, longest 2942.1 ms create_with_blob=compute 2 in 4675.2 ms, longest 2921.6 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2343.2 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2713.8 ms, longest 2227.4 ms blob_mb=compute 6; graphics 5; mesh 3
+case 473: note_drop p52
+  capture 0: DROPPED skipped shader fedcba9876543210 | 4444444444444444 (the structure builder's) | fedcba9876543210 (the structure builder's) | 4444444444444444 (the structure builder's)
+case 474: note_why zz last
+  capture 0: DROPPED zz last
+case 475: note_why_of p55 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs | 6666666666666666
+case 476: pipeline p59 of [3333333333333333] (builder)
+case 477: blobs time 1 kind 0 2358273 us
+case 478: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  being made: 1
+  skipped shader fedcba9876543210: 1
+  zz last: 1
+case 479: drops:
+case 480: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 481: translate pixel fails lds 0/0 kills 5 reads 4/0/0
+  as 9cd40826a143f7c3
+case 482: translate vertex ok lds 0/1 kills 0 reads 2/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=b70ba10a0dafb603 made=0 left=1
+  as b70ba10a0dafb603
+case 483: pipeline p60 of [6666666666666666]
+case 484: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 485: pipeline p61 of [] (builder)
+case 486: blobs bytes kind 1 + 1250000
+case 487: blobs count 5 + 10468560
+case 488: translate vertex ok lds 1/3 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=3882f0cc6728ea06 made=1 left=3
+  as 3882f0cc6728ea06
+case 489: drops:
+  dispatch: no root signature: 1
+  Ä non-ascii: 1
+case 490: pipeline p62 of [c0a7fe77b1862e10, 4444444444444444] (builder)
+case 491: drops:
+case 492: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 493: drops:
+case 494: note_drop p20
+case 495: blobs refused -2005270523
+case 496: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 497: drops:
+  indirect kind 3: no signature: 1
+case 498: pipeline p63 of [2222222222222222, 280967ad158cee0b]
+case 499: note_drop p2
+case 500: note_drop p35
+  capture 0: DROPPED being made | c0a7fe77b1862e10 | 6666666666666666 | 3333333333333333
+case 501: note_why list closed
+  capture 0: DROPPED list closed
+case 502: note_drop p62
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=26 lasting=true shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped, vertex 4444444444444444 _Wrapped
+  capture 0: DROPPED being made | c0a7fe77b1862e10 (the structure builder's) | 4444444444444444 (the structure builder's)
+case 503: frame 28
+case 504: make p23 with a host pipeline
+  made before
+case 505: drops:
+  being made: 2
+  list closed: 1
+case 506: make p20 with a host pipeline
+  made before
+case 507: make p23 with a host pipeline
+  made before
+case 508: pipeline p64 of []
+case 509: translate vertex ok lds 0/2 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=6d3a6455b3e11658 made=0 left=2
+  as 6d3a6455b3e11658
+case 510: note_why list closed
+  capture 0: DROPPED list closed
+case 511: report 4
+compute programs whose console waves are two host waves meeting around their LDS accesses: 33 translated since the start, 52 meetings made in them and 41 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 12 (31 reads); compute programs sampling by gradients from their quads 10 (29 samples); compute programs permuting within each half of a wave of 64 10 (19 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=4 made_without=3 no_entry=26912100 damaged=13517775 refused=22 (6 with 0x80070057, 7 with 0x887a0005, 6 with 0x0, 3 with 0x1) written=14233785 written_mb=37.7 write_failed=0 no_blob_from_host=37269555 queue_now=16554645 queue_peak=11851200 writes=4 in 5516.6 ms, longest 2290.7 ms get_cached_blob=4 in 5897.0 ms, longest 2895.5 ms reads=5 in 10250.5 ms, longest 2942.1 ms create_with_blob=compute 2 in 4675.2 ms, longest 2921.6 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2343.2 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2713.8 ms, longest 2227.4 ms blob_mb=compute 6; graphics 6; mesh 3
+case 512: pipeline p65 of [4444444444444444]
+case 513: note_drop p60
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=28 lasting=false shaders=pixel 6666666666666666 ?
+  capture 0: DROPPED being made | 6666666666666666
+case 514: note_drop p39
+  capture 0: DROPPED refused [compute 3333333333333333] | 3333333333333333
+case 515: frame 28
+case 516: blobs time 2 kind 2 1888746 us
+case 517: translate vertex fails lds 0/0 kills 0 reads 0/0/0
+  as 6489d9177e97b7ae
+case 518: drops:
+  being made: 1
+  list closed: 1
+  refused [compute 3333333333333333]: 1
+case 519: translate pixel ok lds 0/0 kills 0 reads 0/0/0
+  as ccc9b6acd4fa8f41
+case 520: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 521: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 522: note_drop p22
+  capture 0: DROPPED being made | 4444444444444444 | c0a7fe77b1862e10
+case 523: blobs refused 1
+case 524: pipeline p66 of [1111111111111111, 6666666666666666, fedcba9876543210]
+case 525: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 12 (31 reads); compute programs sampling by gradients from their quads 10 (29 samples); compute programs permuting within each half of a wave of 64 10 (19 permutes)
+case 526: blobs refused -2147024809
+case 527: pipeline p67 of [c0a7fe77b1862e10]
+case 528: note_drop p25
+  capture 0: DROPPED being made | 6666666666666666
+case 529: blobs refused 0
+case 530: note_why_of p24 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | c0a7fe77b1862e10 | 3333333333333333
+case 531: make p32 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=1 first=26 last=26 shaders=compute 3333333333333333 x_Wrapped, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+case 532: translate pixel ok lds 0/1 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=9820bfc0d48fe33a made=0 left=1
+  as 9820bfc0d48fe33a
+case 533: blobs time 4 kind 2 2254982 us
+case 534: pipeline p68 of [6666666666666666]
+case 535: blobs count 6 + 6332985
+case 536: pipeline p69 of [5555555555555555, 0123456789abcdef, 280967ad158cee0b]
+case 537: translate compute fails lds 0/0 kills 4 reads 3/0/0
+  as a299d661aa268ab5
+case 538: note_why list closed
+  capture 0: DROPPED list closed
+case 539: make p39 with a host pipeline
+  made before
+case 540: translate vertex fails lds 0/3 kills 0 reads 4/0/2
+  as 22961b2235472741
+case 541: make p14 without
+case 542: note_drop p42
+  capture 0: DROPPED being made
+case 543: note_drop p20
+case 544: note_drop p27
+case 545: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 546: drops:
+  being made: 3
+  a stage of the console's ray-tracing structure builder, which never runs: 2
+  list closed: 1
+  Ä non-ascii: 1
+case 547: blobs bytes kind 0 + 1000000
+case 548: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 34 translated since the start, 52 meetings made in them and 42 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 549: drops:
+case 550: note_why_of p15 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 5555555555555555 | 2222222222222222
+case 551: pipeline p70 of [1111111111111111, c0a7fe77b1862e10, 4444444444444444]
+case 552: make p54 with a host pipeline
+  made before
+case 553: note_drop none
+  capture 0: DROPPED no pipeline set
+case 554: translate compute ok lds 3/0 kills 2 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=e12fe32edcd79f6c made=3 left=0
+  as e12fe32edcd79f6c
+case 555: drops:
+  dispatch: no root signature: 1
+  no pipeline set: 1
+case 556: note_why_of none dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 557: blobs time 2 kind 2 417072 us
+case 558: pipeline p71 of [0123456789abcdef, 6666666666666666, 2222222222222222]
+case 559: translate compute ok lds 4/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=5dee5633065c4bd0 made=4 left=0
+  as 5dee5633065c4bd0
+case 560: report 4
+compute programs whose console waves are two host waves meeting around their LDS accesses: 36 translated since the start, 59 meetings made in them and 42 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 12 (31 reads); compute programs sampling by gradients from their quads 10 (29 samples); compute programs permuting within each half of a wave of 64 10 (19 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=4 made_without=4 no_entry=26912100 damaged=13517775 refused=25 (7 with 0x80070057, 7 with 0x887a0005, 7 with 0x0, 4 with 0x1) written=14233785 written_mb=37.7 write_failed=0 no_blob_from_host=37269555 queue_now=22887630 queue_peak=11851200 writes=4 in 5516.6 ms, longest 2290.7 ms get_cached_blob=4 in 5897.0 ms, longest 2895.5 ms reads=7 in 12556.3 ms, longest 2942.1 ms create_with_blob=compute 2 in 4675.2 ms, longest 2921.6 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 2 in 2343.2 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 3 in 4968.8 ms, longest 2255.0 ms blob_mb=compute 7; graphics 6; mesh 3
+case 561: note_why list closed
+  capture 0: DROPPED list closed
+case 562: note_drop none
+  capture 0: DROPPED no pipeline set
+case 563: note_why zz last
+  capture 0: DROPPED zz last
+case 564: pipeline p72 of [2222222222222222, c0a7fe77b1862e10, 0123456789abcdef]
+case 565: make p48 with a host pipeline
+case 566: pipeline p73 of [280967ad158cee0b, 0123456789abcdef]
+case 567: blobs refused -2147024809
+case 568: make p25 without
+pipeline: made after draws or dispatches with it were dropped while it was being made count=2 first=22 last=28 shaders=pixel 6666666666666666 ?
+case 569: note_why_of p38 zz last
+  capture 0: DROPPED zz last | 0123456789abcdef | 0123456789abcdef | fedcba9876543210
+case 570: note_drop p0
+  capture 0: DROPPED refused []
+case 571: make p15 with a host pipeline
+  made before
+case 572: translate vertex fails lds 0/0 kills 0 reads 0/0/0
+  as d96a27369c53b86b
+case 573: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 574: blobs refused -2005270523
+case 575: make p66 with a host pipeline
+case 576: make p40 with a host pipeline
+  made before
+case 577: make p25 with a host pipeline
+  made before
+case 578: blobs bytes kind 0 + 750000
+case 579: translate pixel ok lds 0/0 kills 0 reads 0/0/0
+  as 90940a3044a9e2fb
+case 580: make p51 with a host pipeline
+case 581: translate vertex fails lds 0/0 kills 5 reads 0/0/4
+  as 61663057186c00e7
+case 582: make p42 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=2 first=26 last=28 shaders=
+case 583: blobs time 1 kind 1 688416 us
+case 584: blobs count 7 + 530835
+case 585: make p11 with a host pipeline
+  made before
+case 586: frame 29
+case 587: make p42 without
+  made before
+case 588: pipeline p74 of [c0a7fe77b1862e10, 3333333333333333, 280967ad158cee0b]
+case 589: drops:
+  zz last: 2
+  dispatch: no root signature: 1
+  indirect kind 3: no signature: 1
+  list closed: 1
+  no pipeline set: 1
+  refused []: 1
+case 590: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 591: note_why zz last
+  capture 0: DROPPED zz last
+case 592: blobs time 3 kind 0 1992516 us
+case 593: note_drop p43
+case 594: make p1 with a host pipeline
+  made before
+case 595: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 596: blobs bytes kind 0 + 1500000
+case 597: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 598: translate compute ok lds 0/0 kills 2 reads 2/0/0
+  as d57167a3ccb8cdf5
+case 599: note_why_of p37 list closed
+  capture 0: DROPPED list closed | fedcba9876543210
+case 600: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 36 translated since the start, 59 meetings made in them and 42 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 601: make p70 with a host pipeline
+case 602: note_drop p46
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=29 lasting=false shaders=vertex 1111111111111111 PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | 1111111111111111
+case 603: pipeline p75 of [fedcba9876543210]
+case 604: translate compute ok lds 1/2 kills 0 reads 1/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=25ba36230c697331 made=1 left=2
+  as 25ba36230c697331
+case 605: frame 29
+case 606: pipeline p76 of [c0a7fe77b1862e10] (builder)
+case 607: note_why_of p52 list closed
+  capture 0: DROPPED list closed | 4444444444444444 (the structure builder's) | fedcba9876543210 (the structure builder's) | 4444444444444444 (the structure builder's)
+case 608: make p53 without
+case 609: make p20 with a host pipeline
+  made before
+case 610: translate vertex fails lds 0/0 kills 0 reads 2/0/0
+  as 7a671f910caf28c3
+case 611: translate vertex ok lds 2/1 kills 0 reads 1/0/1
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=ab097f92cf064ee9 made=2 left=1
+  as ab097f92cf064ee9
+case 612: make p30 without
+case 613: note_drop p5
+case 614: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 615: note_drop p76
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=29 lasting=true shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped
+  capture 0: DROPPED being made | c0a7fe77b1862e10 (the structure builder's)
+case 616: translate pixel ok lds 0/0 kills 0 reads 0/0/0
+  as 05061829fb5a8b18
+case 617: frame 29
+case 618: translate vertex ok lds 0/0 kills 0 reads 0/0/4
+  as abbb7b539d25c2a7
+case 619: note_drop p54
+case 620: pipeline p77 of [c0a7fe77b1862e10] (builder)
+case 621: note_why_of p23 list closed
+  capture 0: DROPPED list closed | 2222222222222222
+case 622: pipeline p78 of [5555555555555555, 4444444444444444]
+case 623: translate pixel ok lds 0/1 kills 0 reads 2/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=4d068aa85f5cc95a made=0 left=1
+  as 4d068aa85f5cc95a
+case 624: blobs refused 1
+case 625: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 626: pipeline p79 of [0123456789abcdef, 5555555555555555, 0123456789abcdef]
+case 627: note_why zz last
+  capture 0: DROPPED zz last
+case 628: translate compute ok lds 0/0 kills 0 reads 0/0/0
+  as cbc46834d19149ab
+case 629: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 630: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 16 (37 reads); compute programs sampling by gradients from their quads 10 (29 samples); compute programs permuting within each half of a wave of 64 12 (24 permutes)
+case 631: drops:
+  indirect kind 3: no signature: 3
+  list closed: 3
+  being made: 2
+  dispatch: no root signature: 2
+  zz last: 2
+  Ä non-ascii: 1
+case 632: note_why_of p12 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 1111111111111111 | 1111111111111111
+case 633: blobs bytes kind 0 + 0
+case 634: drops:
+  dispatch: no root signature: 1
+case 635: blobs time 0 kind 0 98155 us
+case 636: report 0
+compute programs whose console waves are two host waves meeting around their LDS accesses: 39 translated since the start, 62 meetings made in them and 46 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+case 637: translate vertex fails lds 0/0 kills 0 reads 0/1/1
+  as c92c833479d4fef6
+case 638: translate vertex ok lds 0/0 kills 4 reads 0/0/0
+  as 498d0dc919c14cfc
+case 639: blobs time 3 kind 1 2041757 us
+case 640: drops:
+case 641: frame 31
+case 642: blobs count 5 + 6703335
+case 643: translate compute ok lds 0/3 kills 0 reads 0/0/2
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=0d8e28815cf3bf66 made=0 left=3
+  as 0d8e28815cf3bf66
+case 644: translate pixel ok lds 2/0 kills 0 reads 3/1/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=52e44638bbf5f62a made=2 left=0
+  as 52e44638bbf5f62a
+case 645: make p0 without
+  made before
+case 646: blobs count 0 + 135795
+case 647: blobs time 2 kind 1 1793409 us
+case 648: note_drop p45
+  capture 0: DROPPED being made | 2222222222222222 | 1111111111111111
+case 649: pipeline p80 of [0123456789abcdef]
+case 650: make p31 without
+  made before
+case 651: note_drop p73
+  capture 0: DROPPED skipped shader 0123456789abcdef | 280967ad158cee0b | 0123456789abcdef
+case 652: blobs time 3 kind 2 1215228 us
+case 653: blobs bytes kind 2 + 1000000
+case 654: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 17 (40 reads); compute programs sampling by gradients from their quads 11 (30 samples); compute programs permuting within each half of a wave of 64 13 (26 permutes)
+case 655: note_drop p78
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=31 lasting=false shaders=compute 5555555555555555 VS_Main_Wrapped, vertex 4444444444444444 _Wrapped
+  capture 0: DROPPED being made | 5555555555555555 | 4444444444444444
+case 656: blobs count 4 + 6592230
+case 657: note_drop p62
+  capture 0: DROPPED being made | c0a7fe77b1862e10 (the structure builder's) | 4444444444444444 (the structure builder's)
+case 658: make p51 without
+  made before
+case 659: note_drop p49
+  capture 0: DROPPED skipped shader 0123456789abcdef | 6666666666666666 (the structure builder's) | c0a7fe77b1862e10 (the structure builder's) | 0123456789abcdef (the structure builder's)
+case 660: translate compute ok lds 4/1 kills 0 reads 0/0/4
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=c1735509784d84d7 made=4 left=1
+  as c1735509784d84d7
+case 661: translate compute ok lds 0/0 kills 0 reads 0/0/0
+  as 2a66d033c7047d10
+case 662: blobs refused 0
+case 663: frame 33
+case 664: translate compute ok lds 2/2 kills 0 reads 0/0/2
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=2a20329d787b7143 made=2 left=2
+  as 2a20329d787b7143
+case 665: translate compute ok lds 0/0 kills 0 reads 2/0/0
+  as 604b533bacc4766f
+case 666: drops:
+  being made: 3
+  skipped shader 0123456789abcdef: 2
+case 667: pipeline p81 of [2222222222222222, c0a7fe77b1862e10]
+case 668: note_drop p22
+  capture 0: DROPPED being made | 4444444444444444 | c0a7fe77b1862e10
+case 669: pipeline p82 of [5555555555555555, fedcba9876543210, 1111111111111111] (builder)
+case 670: make p41 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=2 first=18 last=26 shaders=vertex 4444444444444444 _Wrapped
+case 671: note_drop p51
+case 672: note_drop p15
+  capture 0: DROPPED pixel 2222222222222222 | 5555555555555555 | 2222222222222222
+case 673: pipeline p83 of [4444444444444444]
+case 674: report 4
+compute programs whose console waves are two host waves meeting around their LDS accesses: 43 translated since the start, 70 meetings made in them and 52 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 18 (42 reads); compute programs sampling by gradients from their quads 11 (30 samples); compute programs permuting within each half of a wave of 64 15 (32 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=7 made_without=4 no_entry=27047895 damaged=13517775 refused=29 (8 with 0x80070057, 8 with 0x887a0005, 8 with 0x0, 5 with 0x1) written=14233785 written_mb=37.7 write_failed=6592230 no_blob_from_host=43972890 queue_now=22887630 queue_peak=12382035 writes=5 in 5614.7 ms, longest 2290.7 ms get_cached_blob=5 in 6585.4 ms, longest 2895.5 ms reads=8 in 14349.7 ms, longest 2942.1 ms create_with_blob=compute 3 in 6667.7 ms, longest 2921.6 ms; graphics 1 in 2041.8 ms, longest 2041.8 ms; mesh 3 in 3558.4 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 3 in 4968.8 ms, longest 2255.0 ms blob_mb=compute 10; graphics 6; mesh 4
+case 675: note_drop p78
+  capture 0: DROPPED being made | 5555555555555555 | 4444444444444444
+case 676: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 677: make p0 without
+  made before
+case 678: note_why zz last
+  capture 0: DROPPED zz last
+case 679: translate compute ok lds 0/0 kills 2 reads 0/0/2
+  as 0a68502522adc5e0
+case 680: drops:
+  being made: 2
+  pixel 2222222222222222: 1
+  zz last: 1
+case 681: blobs bytes kind 1 + 500000
+case 682: note_why_of p53 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs | 3333333333333333 (the structure builder's) | 4444444444444444 (the structure builder's) | 2222222222222222 (the structure builder's)
+case 683: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+case 684: note_why_of p34 a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs | 280967ad158cee0b
+case 685: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=7 made_without=4 no_entry=27047895 damaged=13517775 refused=29 (8 with 0x80070057, 8 with 0x887a0005, 8 with 0x0, 5 with 0x1) written=14233785 written_mb=37.7 write_failed=6592230 no_blob_from_host=43972890 queue_now=22887630 queue_peak=12382035 writes=5 in 5614.7 ms, longest 2290.7 ms get_cached_blob=5 in 6585.4 ms, longest 2895.5 ms reads=8 in 14349.7 ms, longest 2942.1 ms create_with_blob=compute 3 in 6667.7 ms, longest 2921.6 ms; graphics 1 in 2041.8 ms, longest 2041.8 ms; mesh 3 in 3558.4 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 0 in 0.0 ms, longest 0.0 ms; mesh 3 in 4968.8 ms, longest 2255.0 ms blob_mb=compute 10; graphics 7; mesh 4
+case 686: note_why_of p34 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | 280967ad158cee0b
+case 687: frame 34
+case 688: frame 35
+case 689: translate pixel ok lds 2/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=a774912d80bd7b02 made=2 left=0
+  as a774912d80bd7b02
+case 690: note_why list closed
+  capture 0: DROPPED list closed
+case 691: note_drop p75
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 692: pipeline p84 of [3333333333333333]
+case 693: make p83 without
+case 694: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 695: pipeline p85 of [2222222222222222, 1111111111111111]
+case 696: translate pixel ok lds 0/0 kills 0 reads 0/0/4
+  as 052086f7b354c5d4
+case 697: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 698: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 699: note_drop p30
+  capture 0: DROPPED pixel c0a7fe77b1862e10 | 5555555555555555 (the structure builder's) | 5555555555555555 (the structure builder's) | c0a7fe77b1862e10 (the structure builder's)
+case 700: pipeline p86 of []
+case 701: pipeline p87 of [fedcba9876543210]
+case 702: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  dispatch: no root signature: 1
+  indirect kind 3: no signature: 1
+  list closed: 1
+  pixel c0a7fe77b1862e10: 1
+  skipped shader fedcba9876543210: 1
+  Ä non-ascii: 1
+case 703: blobs count 6 + 8505705
+case 704: make p53 with a host pipeline
+  made before
+case 705: translate pixel ok lds 0/0 kills 0 reads 0/0/3
+  as cea1ec5baf15e7d3
+case 706: note_why_of none a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 707: note_why list closed
+  capture 0: DROPPED list closed
+case 708: blobs count 2 + 5061450
+case 709: note_drop none
+  capture 0: DROPPED no pipeline set
+case 710: blobs bytes kind 0 + 1250000
+case 711: frame 37
+case 712: blobs bytes kind 2 + 1500000
+case 713: note_drop p49
+  capture 0: DROPPED skipped shader 0123456789abcdef | 6666666666666666 (the structure builder's) | c0a7fe77b1862e10 (the structure builder's) | 0123456789abcdef (the structure builder's)
+case 714: translate compute ok lds 0/1 kills 0 reads 0/4/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=509fc3b563217780 made=0 left=1
+  as 509fc3b563217780
+case 715: note_drop p69
+  capture 0: DROPPED skipped shader 0123456789abcdef | 5555555555555555 | 0123456789abcdef | 280967ad158cee0b
+case 716: drops:
+  skipped shader 0123456789abcdef: 2
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  list closed: 1
+  no pipeline set: 1
+case 717: note_drop p46
+  capture 0: DROPPED being made | 1111111111111111
+case 718: blobs time 4 kind 1 2038101 us
+case 719: blobs count 2 + 8703225
+case 720: blobs refused 0
+case 721: blobs refused -2005270523
+case 722: note_drop p24
+  capture 0: DROPPED being made | c0a7fe77b1862e10 | 3333333333333333
+case 723: make p68 with a host pipeline
+case 724: make p17 without
+pipeline: made after draws or dispatches with it were dropped while it was being made count=1 first=13 last=13 shaders=
+case 725: translate pixel ok lds 0/0 kills 0 reads 0/0/0
+  as 05c79af0883f5d8f
+case 726: translate vertex fails lds 0/2 kills 0 reads 3/0/0
+  as 430097ddb8ffc7d0
+case 727: pipeline p88 of [0123456789abcdef, 4444444444444444, c0a7fe77b1862e10]
+case 728: translate pixel fails lds 0/0 kills 0 reads 0/1/0
+  as f35aec5dee9e029b
+case 729: translate vertex ok lds 0/0 kills 0 reads 3/0/0
+  as e0cd58081d8086a4
+case 730: blobs count 3 + 11616645
+case 731: pipeline p89 of [2222222222222222, 2222222222222222, 4444444444444444]
+case 732: note_why_of p18 zz last
+  capture 0: DROPPED zz last | 280967ad158cee0b | 3333333333333333
+case 733: blobs count 0 + 8653845
+case 734: make p6 with a host pipeline
+  made before
+case 735: translate pixel ok lds 0/2 kills 0 reads 0/2/3
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=782c00495382d811 made=0 left=2
+  as 782c00495382d811
+case 736: pipeline p90 of [4444444444444444, c0a7fe77b1862e10, fedcba9876543210]
+case 737: blobs time 1 kind 1 1522702 us
+case 738: note_drop none
+  capture 0: DROPPED no pipeline set
+case 739: pipeline p91 of []
+case 740: translate vertex ok lds 0/2 kills 0 reads 0/0/1
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=d21f5900854d5693 made=0 left=2
+  as d21f5900854d5693
+case 741: translate pixel ok lds 0/0 kills 0 reads 0/0/1
+  as adc109e0096a0816
+case 742: note_drop p67
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=37 lasting=true shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped
+  capture 0: DROPPED being made | c0a7fe77b1862e10
+case 743: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 744: make p30 with a host pipeline
+  made before
+case 745: make p75 without
+case 746: note_drop p37
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 747: frame 39
+case 748: translate vertex ok lds 2/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=9d3d3350f85b8ddc made=2 left=0
+  as 9d3d3350f85b8ddc
+case 749: make p40 with a host pipeline
+  made before
+case 750: note_why_of p30 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii | 5555555555555555 (the structure builder's) | 5555555555555555 (the structure builder's) | c0a7fe77b1862e10 (the structure builder's)
+case 751: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 752: pipeline p92 of [1111111111111111, 6666666666666666, 1111111111111111]
+case 753: note_drop p45
+  capture 0: DROPPED being made | 2222222222222222 | 1111111111111111
+case 754: note_drop p56
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=39 lasting=true shaders=pixel 6666666666666666 ?, pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+  capture 0: DROPPED being made | 6666666666666666 (the structure builder's) | 280967ad158cee0b (the structure builder's) | c0a7fe77b1862e10 (the structure builder's)
+case 755: pipeline p93 of [0123456789abcdef, c0a7fe77b1862e10, 2222222222222222]
+case 756: note_why zz last
+  capture 0: DROPPED zz last
+case 757: make p76 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=1 first=29 last=29 shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped
+case 758: translate pixel fails lds 0/0 kills 0 reads 2/0/2
+  as 21390c9904362d4a
+case 759: translate vertex fails lds 0/0 kills 0 reads 0/0/0
+  as 9c2dcb6ad212bfed
+case 760: note_drop none
+  capture 0: DROPPED no pipeline set
+case 761: translate pixel ok lds 3/0 kills 0 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=258a4b2d75a08a07 made=3 left=0
+  as 258a4b2d75a08a07
+case 762: translate pixel fails lds 0/0 kills 0 reads 4/0/0
+  as fa72a981216e7426
+case 763: blobs refused 0
+case 764: note_drop p61
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=39 lasting=false shaders=
+  capture 0: DROPPED being made
+case 765: pipeline p94 of [4444444444444444, 5555555555555555, 5555555555555555]
+case 766: frame 40
+case 767: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 768: pipeline p95 of [fedcba9876543210, 280967ad158cee0b, 2222222222222222] (builder)
+case 769: drops:
+  being made: 6
+  no pipeline set: 2
+  zz last: 2
+  Ä non-ascii: 2
+  skipped shader fedcba9876543210: 1
+case 770: frame 40
+case 771: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 772: blobs count 4 + 2370240
+case 773: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 774: make p51 without
+  made before
+case 775: note_why list closed
+  capture 0: DROPPED list closed
+case 776: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 777: translate compute ok lds 0/0 kills 0 reads 0/1/0
+  as d31cc22f75b5718a
+case 778: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  indirect kind 3: no signature: 1
+  list closed: 1
+  Ä non-ascii: 1
+case 779: note_drop none
+  capture 0: DROPPED no pipeline set
+case 780: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 19 (45 reads); compute programs sampling by gradients from their quads 14 (37 samples); compute programs permuting within each half of a wave of 64 21 (46 permutes)
+case 781: drops:
+  no pipeline set: 1
+case 782: note_drop none
+  capture 0: DROPPED no pipeline set
+case 783: drops:
+  no pipeline set: 1
+case 784: drops:
+case 785: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=7 made_without=5 no_entry=35701740 damaged=13517775 refused=32 (8 with 0x80070057, 9 with 0x887a0005, 10 with 0x0, 5 with 0x1) written=27998460 written_mb=49.3 write_failed=8962470 no_blob_from_host=43972890 queue_now=31393335 queue_peak=12382035 writes=5 in 5614.7 ms, longest 2290.7 ms get_cached_blob=6 in 8108.1 ms, longest 2895.5 ms reads=8 in 14349.7 ms, longest 2942.1 ms create_with_blob=compute 3 in 6667.7 ms, longest 2921.6 ms; graphics 1 in 2041.8 ms, longest 2041.8 ms; mesh 3 in 3558.4 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 1 in 2038.1 ms, longest 2038.1 ms; mesh 3 in 4968.8 ms, longest 2255.0 ms blob_mb=compute 11; graphics 7; mesh 5
+case 786: note_drop p45
+  capture 0: DROPPED being made | 2222222222222222 | 1111111111111111
+case 787: frame 41
+case 788: translate pixel fails lds 0/0 kills 0 reads 3/0/0
+  as 6a7ae04b51293424
+case 789: translate vertex ok lds 0/0 kills 0 reads 0/0/0
+  as 25c1b0b7db7aba40
+case 790: frame 42
+case 791: pipeline p96 of [2222222222222222, 280967ad158cee0b, 4444444444444444]
+case 792: pipeline p97 of [c0a7fe77b1862e10]
+case 793: note_drop p73
+  capture 0: DROPPED skipped shader 0123456789abcdef | 280967ad158cee0b | 0123456789abcdef
+case 794: blobs bytes kind 2 + 1000000
+case 795: note_why_of none list closed
+  capture 0: DROPPED list closed
+case 796: translate pixel ok lds 1/0 kills 0 reads 0/0/4
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=a225fbb14f3b72cb made=1 left=0
+  as a225fbb14f3b72cb
+case 797: drops:
+  being made: 1
+  list closed: 1
+  skipped shader 0123456789abcdef: 1
+case 798: blobs count 5 + 6555195
+case 799: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 19 (45 reads); compute programs sampling by gradients from their quads 14 (37 samples); compute programs permuting within each half of a wave of 64 22 (50 permutes)
+case 800: make p53 with a host pipeline
+  made before
+case 801: translate vertex ok lds 0/0 kills 0 reads 0/0/0
+  as 9f0c7eb3af56ab0a
+case 802: note_why_of p75 list closed
+  capture 0: DROPPED list closed | fedcba9876543210
+case 803: note_why a stage of the console's ray-tracing structure builder, which never runs
+  capture 0: DROPPED a stage of the console's ray-tracing structure builder, which never runs
+case 804: drops:
+  a stage of the console's ray-tracing structure builder, which never runs: 1
+  list closed: 1
+case 805: translate pixel fails lds 1/0 kills 0 reads 0/0/0
+  as dfaea21c3332f9fd
+case 806: note_drop p85
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=42 lasting=false shaders=pixel 2222222222222222 ?, vertex 1111111111111111 PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | 2222222222222222 | 1111111111111111
+case 807: pipeline p98 of [280967ad158cee0b]
+case 808: note_why_of p39 indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature | 3333333333333333
+case 809: translate pixel ok lds 0/0 kills 0 reads 0/0/0
+  as 2b8ccc24c679e3a0
+case 810: blobs time 4 kind 2 428711 us
+case 811: pipeline p99 of [5555555555555555, c0a7fe77b1862e10] (builder)
+case 812: note_why_of p34 zz last
+  capture 0: DROPPED zz last | 280967ad158cee0b
+case 813: blobs count 6 + 2382585
+case 814: note_why zz last
+  capture 0: DROPPED zz last
+case 815: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=7 made_without=6 no_entry=35701740 damaged=13517775 refused=32 (8 with 0x80070057, 9 with 0x887a0005, 10 with 0x0, 5 with 0x1) written=27998460 written_mb=49.3 write_failed=8962470 no_blob_from_host=50528085 queue_now=33775920 queue_peak=12382035 writes=5 in 5614.7 ms, longest 2290.7 ms get_cached_blob=6 in 8108.1 ms, longest 2895.5 ms reads=8 in 14349.7 ms, longest 2942.1 ms create_with_blob=compute 3 in 6667.7 ms, longest 2921.6 ms; graphics 1 in 2041.8 ms, longest 2041.8 ms; mesh 3 in 3558.4 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 1 in 2038.1 ms, longest 2038.1 ms; mesh 4 in 5397.5 ms, longest 2255.0 ms blob_mb=compute 11; graphics 7; mesh 6
+case 816: make p50 with a host pipeline
+case 817: blobs bytes kind 2 + 1500000
+case 818: note_why_of none zz last
+  capture 0: DROPPED zz last
+case 819: translate vertex ok lds 0/1 kills 0 reads 0/4/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=f5a0ff524769f61f made=0 left=1
+  as f5a0ff524769f61f
+case 820: translate pixel fails lds 0/0 kills 0 reads 4/0/0
+  as d4831e14d92ea152
+case 821: drops:
+  zz last: 3
+  being made: 1
+  indirect kind 3: no signature: 1
+case 822: pipeline p100 of [fedcba9876543210, 6666666666666666]
+case 823: note_drop none
+  capture 0: DROPPED no pipeline set
+case 824: translate compute ok lds 2/0 kills 0 reads 3/0/3
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=dd70b431e7c3cb48 made=2 left=0
+  as dd70b431e7c3cb48
+case 825: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 826: blobs refused -2147024809
+case 827: note_drop p55
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=42 lasting=false shaders=pixel 6666666666666666 ?
+  capture 0: DROPPED being made | 6666666666666666
+case 828: translate vertex ok lds 0/0 kills 0 reads 0/4/0
+  as 997c83e7d444caa9
+case 829: blobs refused -2005270523
+case 830: pipeline p101 of [c0a7fe77b1862e10, 2222222222222222]
+case 831: make p53 with a host pipeline
+  made before
+case 832: pipeline p102 of [fedcba9876543210] (builder)
+case 833: make p28 with a host pipeline
+case 834: make p79 with a host pipeline
+case 835: translate pixel fails lds 0/3 kills 4 reads 4/0/0
+  as 4034e3b02d0ec62d
+case 836: make p32 without
+  made before
+case 837: translate compute fails lds 0/1 kills 5 reads 0/0/3
+  as 91cf85ad54270372
+case 838: pipeline p103 of [3333333333333333, 2222222222222222, c0a7fe77b1862e10] (builder)
+case 839: translate compute ok lds 0/0 kills 0 reads 0/1/0
+  as 7ef7751cd7be0205
+case 840: note_why_of p41 zz last
+  capture 0: DROPPED zz last | 4444444444444444
+case 841: note_why_of p71 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 0123456789abcdef | 6666666666666666 | 2222222222222222
+case 842: note_why zz last
+  capture 0: DROPPED zz last
+case 843: translate vertex ok lds 0/3 kills 0 reads 0/2/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=807bde43c636e95c made=0 left=3
+  as 807bde43c636e95c
+case 844: translate pixel ok lds 3/0 kills 0 reads 0/0/1
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=462dae0ce461a821 made=3 left=0
+  as 462dae0ce461a821
+case 845: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 846: make p44 with a host pipeline
+case 847: translate vertex ok lds 2/1 kills 4 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=f96377b4ef66ffe3 made=2 left=1
+  as f96377b4ef66ffe3
+case 848: translate pixel ok lds 0/0 kills 0 reads 0/1/0
+  as 27a10ad070985b1c
+case 849: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+case 850: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 851: make p51 without
+  made before
+case 852: note_drop p68
+case 853: frame 44
+case 854: note_drop p20
+case 855: blobs time 0 kind 2 2239956 us
+case 856: translate compute ok lds 4/0 kills 0 reads 0/2/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=536e01f887451279 made=4 left=0
+  as 536e01f887451279
+case 857: translate vertex ok lds 3/2 kills 0 reads 2/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=795ede2a92045f7b made=3 left=2
+  as 795ede2a92045f7b
+case 858: pipeline p104 of [c0a7fe77b1862e10, 2222222222222222, fedcba9876543210]
+case 859: pipeline p105 of []
+case 860: note_why_of p98 zz last
+  capture 0: DROPPED zz last | 280967ad158cee0b
+case 861: pipeline p106 of [2222222222222222, 0123456789abcdef, 5555555555555555]
+case 862: blobs count 5 + 10554975
+case 863: pipeline p107 of [4444444444444444, 280967ad158cee0b] (builder)
+case 864: note_drop p106
+  capture 0: DROPPED skipped shader 0123456789abcdef | 2222222222222222 | 0123456789abcdef | 5555555555555555
+case 865: note_why_of p106 list closed
+  capture 0: DROPPED list closed | 2222222222222222 | 0123456789abcdef | 5555555555555555
+case 866: blobs time 3 kind 2 65566 us
+case 867: translate compute ok lds 0/0 kills 0 reads 0/0/0
+  as 4fffeb903866917a
+case 868: frame 46
+case 869: note_drop p106
+  capture 0: DROPPED skipped shader 0123456789abcdef | 2222222222222222 | 0123456789abcdef | 5555555555555555
+case 870: blobs count 5 + 6913200
+case 871: note_drop p23
+case 872: translate pixel fails lds 0/1 kills 2 reads 3/0/3
+  as e1190c6fd5261922
+case 873: frame 48
+case 874: pipeline p108 of [0123456789abcdef, 5555555555555555] (builder)
+case 875: pipeline p109 of [280967ad158cee0b]
+case 876: note_why zz last
+  capture 0: DROPPED zz last
+case 877: pipeline p110 of [0123456789abcdef, 0123456789abcdef]
+case 878: report 4
+compute programs whose console waves are two host waves meeting around their LDS accesses: 57 translated since the start, 92 meetings made in them and 64 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 21 (50 reads); compute programs sampling by gradients from their quads 20 (51 samples); compute programs permuting within each half of a wave of 64 24 (54 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 4 translated since the start, 9 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=8 made_without=6 no_entry=35701740 damaged=13517775 refused=34 (9 with 0x80070057, 10 with 0x887a0005, 10 with 0x0, 5 with 0x1) written=27998460 written_mb=49.3 write_failed=8962470 no_blob_from_host=67996260 queue_now=33775920 queue_peak=12382035 writes=6 in 7854.7 ms, longest 2290.7 ms get_cached_blob=6 in 8108.1 ms, longest 2895.5 ms reads=8 in 14349.7 ms, longest 2942.1 ms create_with_blob=compute 3 in 6667.7 ms, longest 2921.6 ms; graphics 1 in 2041.8 ms, longest 2041.8 ms; mesh 4 in 3624.0 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 1 in 2038.1 ms, longest 2038.1 ms; mesh 4 in 5397.5 ms, longest 2255.0 ms blob_mb=compute 11; graphics 7; mesh 8
+case 879: note_drop p28
+case 880: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 21 (50 reads); compute programs sampling by gradients from their quads 20 (51 samples); compute programs permuting within each half of a wave of 64 24 (54 permutes)
+case 881: blobs bytes kind 2 + 500000
+case 882: note_drop p46
+  capture 0: DROPPED being made | 1111111111111111
+case 883: frame 49
+case 884: pipeline p111 of [6666666666666666, 1111111111111111] (builder)
+case 885: frame 50
+case 886: pipeline p112 of [0123456789abcdef, 1111111111111111, c0a7fe77b1862e10]
+case 887: drops:
+  zz last: 4
+  dispatch: no root signature: 3
+  being made: 2
+  skipped shader 0123456789abcdef: 2
+  list closed: 1
+  no pipeline set: 1
+case 888: drops:
+case 889: note_why zz last
+  capture 0: DROPPED zz last
+case 890: note_drop p25
+  capture 0: DROPPED refused [pixel 6666666666666666] | 6666666666666666
+case 891: blobs count 6 + 358005
+case 892: drops:
+  refused [pixel 6666666666666666]: 1
+  zz last: 1
+case 893: frame 50
+case 894: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 21 (50 reads); compute programs sampling by gradients from their quads 20 (51 samples); compute programs permuting within each half of a wave of 64 24 (54 permutes)
+case 895: pipeline p113 of [6666666666666666, 4444444444444444]
+case 896: pipeline p114 of [c0a7fe77b1862e10]
+case 897: pipeline p115 of [1111111111111111, 2222222222222222, 0123456789abcdef]
+case 898: translate compute ok lds 3/0 kills 4 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=459a40f67f0bcaea made=3 left=0
+  as 459a40f67f0bcaea
+case 899: blobs count 5 + 9493305
+case 900: translate pixel ok lds 0/0 kills 3 reads 3/0/0
+killed lanes go on with their quad hash=8a90e03a5380be78 kills=3
+  as 8a90e03a5380be78
+case 901: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 902: pipeline p116 of []
+case 903: note_drop p19
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210 | 0123456789abcdef
+case 904: make p41 without
+  made before
+case 905: note_why_of p25 dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature | 6666666666666666
+case 906: make p32 with a host pipeline
+  made before
+case 907: blobs refused -2147024809
+case 908: pipeline p117 of []
+case 909: translate vertex ok lds 2/3 kills 1 reads 2/2/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=9c269752b43e9830 made=2 left=3
+  as 9c269752b43e9830
+case 910: note_drop p80
+  capture 0: DROPPED skipped shader 0123456789abcdef | 0123456789abcdef
+case 911: note_drop p91
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=50 lasting=false shaders=
+  capture 0: DROPPED being made
+case 912: blobs bytes kind 1 + 1750000
+case 913: report 3
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=8 made_without=6 no_entry=35701740 damaged=13517775 refused=35 (10 with 0x80070057, 10 with 0x887a0005, 10 with 0x0, 5 with 0x1) written=27998460 written_mb=49.3 write_failed=8962470 no_blob_from_host=77489565 queue_now=34133925 queue_peak=12382035 writes=6 in 7854.7 ms, longest 2290.7 ms get_cached_blob=6 in 8108.1 ms, longest 2895.5 ms reads=8 in 14349.7 ms, longest 2942.1 ms create_with_blob=compute 3 in 6667.7 ms, longest 2921.6 ms; graphics 1 in 2041.8 ms, longest 2041.8 ms; mesh 4 in 3624.0 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 1 in 2038.1 ms, longest 2038.1 ms; mesh 4 in 5397.5 ms, longest 2255.0 ms blob_mb=compute 11; graphics 9; mesh 8
+case 914: note_drop p75
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 915: make p0 without
+  made before
+case 916: blobs refused 0
+case 917: note_why Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 918: drops:
+  dispatch: no root signature: 2
+  skipped shader fedcba9876543210: 2
+  being made: 1
+  skipped shader 0123456789abcdef: 1
+  Ä non-ascii: 1
+case 919: translate compute fails lds 3/1 kills 0 reads 0/0/0
+  as eb2e18b73c1ae235
+case 920: note_drop p74
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=50 lasting=true shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped, compute 3333333333333333 x_Wrapped, pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | c0a7fe77b1862e10 | 3333333333333333 | 280967ad158cee0b
+case 921: translate vertex ok lds 0/0 kills 0 reads 0/0/0
+  as 0779c6be4e91f52e
+case 922: blobs time 2 kind 1 2860296 us
+case 923: translate vertex fails lds 0/0 kills 0 reads 0/4/2
+  as 86d0ca66f337c58b
+case 924: blobs time 3 kind 0 2673669 us
+case 925: pipeline p118 of [5555555555555555, 3333333333333333, 2222222222222222]
+case 926: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 927: blobs bytes kind 0 + 0
+case 928: report 1
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 23 (55 reads); compute programs sampling by gradients from their quads 21 (53 samples); compute programs permuting within each half of a wave of 64 24 (54 permutes)
+case 929: note_drop p33
+  capture 0: DROPPED being made | 280967ad158cee0b
+case 930: blobs refused 0
+case 931: make p47 without
+pipeline: made after draws or dispatches with it were dropped while it was being made count=1 first=26 last=26 shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, pixel 2222222222222222 ?
+case 932: drops:
+  being made: 2
+  dispatch: no root signature: 1
+case 933: note_why zz last
+  capture 0: DROPPED zz last
+case 934: note_drop p84
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=50 lasting=true shaders=compute 3333333333333333 x_Wrapped
+  capture 0: DROPPED being made | 3333333333333333
+case 935: make p93 without
+case 936: pipeline p119 of [280967ad158cee0b, 280967ad158cee0b]
+case 937: note_drop p10
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210
+case 938: make p62 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=2 first=26 last=31 shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped, vertex 4444444444444444 _Wrapped
+case 939: pipeline p120 of [0123456789abcdef, 6666666666666666]
+case 940: note_drop p119
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=50 lasting=true shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | 280967ad158cee0b | 280967ad158cee0b
+case 941: frame 50
+case 942: note_why_of p2 Ä non-ascii
+  capture 0: DROPPED Ä non-ascii
+case 943: pipeline p121 of [280967ad158cee0b, 3333333333333333, 1111111111111111]
+case 944: blobs count 1 + 5999670
+case 945: blobs refused 0
+case 946: report 2
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 5 translated since the start, 12 kills in them (each named in a line "killed lanes go on with their quad")
+case 947: drops:
+  being made: 2
+  skipped shader fedcba9876543210: 1
+  zz last: 1
+  Ä non-ascii: 1
+case 948: make p48 with a host pipeline
+  made before
+case 949: make p22 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=3 first=18 last=33 shaders=vertex 4444444444444444 _Wrapped, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+case 950: note_why indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature
+case 951: note_why_of p99 indirect kind 3: no signature
+  capture 0: DROPPED indirect kind 3: no signature | 5555555555555555 (the structure builder's) | c0a7fe77b1862e10 (the structure builder's)
+case 952: note_drop p33
+  capture 0: DROPPED being made | 280967ad158cee0b
+case 953: make p27 with a host pipeline
+  made before
+case 954: note_drop p121
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=50 lasting=true shaders=pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped, compute 3333333333333333 x_Wrapped, vertex 1111111111111111 PS_Shadow_abc123_Wrapped
+  capture 0: DROPPED being made | 280967ad158cee0b | 3333333333333333 | 1111111111111111
+case 955: pipeline p122 of [4444444444444444]
+case 956: note_drop p103
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=50 lasting=true shaders=compute 3333333333333333 x_Wrapped, pixel 2222222222222222 ?, pixel c0a7fe77b1862e10 VS_Main_Wrapped
+  capture 0: DROPPED being made | 3333333333333333 (the structure builder's) | 2222222222222222 (the structure builder's) | c0a7fe77b1862e10 (the structure builder's)
+case 957: note_drop p36
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=50 lasting=false shaders=compute 5555555555555555 VS_Main_Wrapped, pixel 6666666666666666 ?
+  capture 0: DROPPED being made | 5555555555555555 | 6666666666666666
+case 958: drops:
+  being made: 4
+  indirect kind 3: no signature: 2
+case 959: drops:
+case 960: blobs refused -2005270523
+case 961: note_why zz last
+  capture 0: DROPPED zz last
+case 962: note_drop p100
+  capture 0: DROPPED skipped shader fedcba9876543210 | fedcba9876543210 | 6666666666666666
+case 963: note_drop p40
+  capture 0: DROPPED vertex 1111111111111111 | 1111111111111111
+case 964: blobs bytes kind 0 + 1250000
+case 965: frame 52
+case 966: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 967: pipeline p123 of [3333333333333333, 280967ad158cee0b, 280967ad158cee0b]
+case 968: note_drop p58
+case 969: frame 54
+case 970: note_drop p94
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=54 lasting=false shaders=vertex 4444444444444444 _Wrapped, compute 5555555555555555 VS_Main_Wrapped, compute 5555555555555555 VS_Main_Wrapped
+  capture 0: DROPPED being made | 4444444444444444 | 5555555555555555 | 5555555555555555
+case 971: translate compute ok lds 0/1 kills 2 reads 0/0/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=f3e887bef4f1c0e9 made=0 left=1
+  as f3e887bef4f1c0e9
+case 972: make p39 without
+  made before
+case 973: note_drop p1
+  capture 0: DROPPED skipped shader fedcba9876543210 | 5555555555555555 | fedcba9876543210
+case 974: pipeline p124 of [0123456789abcdef]
+case 975: note_drop p108
+  capture 0: DROPPED skipped shader 0123456789abcdef | 0123456789abcdef (the structure builder's) | 5555555555555555 (the structure builder's)
+case 976: make p22 without
+  made before
+case 977: translate pixel ok lds 4/0 kills 5 reads 0/1/0
+console waves in two host waves: LDS meetings made, and left out where no LDS write lies since they met hash=aafbe2aa6638712a made=4 left=0
+killed lanes go on with their quad hash=aafbe2aa6638712a kills=5
+  as aafbe2aa6638712a
+case 978: blobs time 4 kind 1 488567 us
+case 979: note_drop p12
+  capture 0: DROPPED vertex 1111111111111111 + vertex 1111111111111111 | 1111111111111111 | 1111111111111111
+case 980: note_drop p40
+  capture 0: DROPPED vertex 1111111111111111 | 1111111111111111
+case 981: note_why list closed
+  capture 0: DROPPED list closed
+case 982: frame 55
+case 983: note_drop none
+  capture 0: DROPPED no pipeline set
+case 984: translate pixel ok lds 0/0 kills 0 reads 1/0/3
+  as 3496006d4305ff9f
+case 985: pipeline p125 of [c0a7fe77b1862e10]
+case 986: note_drop p122
+pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) frame=55 lasting=false shaders=vertex 4444444444444444 _Wrapped
+  capture 0: DROPPED being made | 4444444444444444
+case 987: make p74 with a host pipeline
+pipeline: made after draws or dispatches with it were dropped while it was being made count=1 first=50 last=50 shaders=pixel c0a7fe77b1862e10 VS_Main_Wrapped, compute 3333333333333333 x_Wrapped, pixel 280967ad158cee0b PS_Shadow_abc123_Wrapped
+case 988: make p6 with a host pipeline
+  made before
+case 989: translate pixel fails lds 0/0 kills 0 reads 0/0/0
+  as c355988e9cf64ed6
+case 990: frame 56
+case 991: translate pixel ok lds 0/0 kills 0 reads 0/0/3
+  as 0c9128aa0fc58f43
+case 992: note_why dispatch: no root signature
+  capture 0: DROPPED dispatch: no root signature
+case 993: blobs bytes kind 0 + 1750000
+case 994: pipeline p126 of [3333333333333333, 5555555555555555, 4444444444444444]
+case 995: blobs refused -2005270523
+case 996: make p83 with a host pipeline
+  made before
+case 997: pipeline p127 of [3333333333333333]
+case 998: frame 58
+case 999: note_drop none
+  capture 0: DROPPED no pipeline set
+end:
+drops:
+  being made: 2
+  dispatch: no root signature: 2
+  no pipeline set: 2
+  skipped shader fedcba9876543210: 2
+  vertex 1111111111111111: 2
+  list closed: 1
+  skipped shader 0123456789abcdef: 1
+  vertex 1111111111111111 + vertex 1111111111111111: 1
+  zz last: 1
+compute programs whose console waves are two host waves meeting around their LDS accesses: 61 translated since the start, 101 meetings made in them and 68 left out where no LDS write lies since they met (each named in a line "console waves in two host waves")
+cross-lane reads as the console's, translated since the start: pixel programs reading within their quads through quad operations (helper lanes included) 24 (56 reads); compute programs sampling by gradients from their quads 22 (54 samples); compute programs permuting within each half of a wave of 64 26 (60 permutes)
+pixel programs whose killed lanes go on with their quad (structure::live_quad_sources): 6 translated since the start, 17 kills in them (each named in a line "killed lanes go on with their quad")
+pipeline blobs since the start: pipelines created with their blob and made without one (no entry on disk, a damaged entry, or a blob the host refused, by result code), entries written by the writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, reads, creation with a blob and without by kind, and the MB of the blobs created with by kind at=the diagnostics report loaded_with_blob=9 made_without=7 no_entry=35701740 damaged=19517445 refused=40 (10 with 0x80070057, 12 with 0x887a0005, 13 with 0x0, 5 with 0x1) written=27998460 written_mb=49.3 write_failed=8962470 no_blob_from_host=77489565 queue_now=34133925 queue_peak=12382035 writes=6 in 7854.7 ms, longest 2290.7 ms get_cached_blob=6 in 8108.1 ms, longest 2895.5 ms reads=9 in 17210.0 ms, longest 2942.1 ms create_with_blob=compute 4 in 9341.4 ms, longest 2921.6 ms; graphics 1 in 2041.8 ms, longest 2041.8 ms; mesh 4 in 3624.0 ms, longest 1908.6 ms create_without=compute 1 in 1599.5 ms, longest 1599.5 ms; graphics 2 in 2526.7 ms, longest 2038.1 ms; mesh 4 in 5397.5 ms, longest 2255.0 ms blob_mb=compute 14; graphics 9; mesh 8

@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "larp/core/log.h"
 #include "larp/gpu/pipeline.h"
 
 namespace larp::gpu::pipeline {
@@ -42,6 +43,13 @@ bool spawn(std::string name, std::function<void()> body, bool below_normal = fal
 // (computed from these bytes, not from a pipeline's short recorded name).
 [[nodiscard]] std::shared_ptr<Shader> shader_hashed(std::string_view stage, std::span<const u8> bytes,
                                                     const std::array<u8, 32>& full);
+// A line of the diagnostics: to the sink if one is set (set_line_sink), else
+// to the log at `level`.
+void diag_line(Level level, std::string_view text);
+// The diagnostics' frame (PipelineHooks::frame_current, else frame::current).
+[[nodiscard]] u64 diag_frame() noexcept;
+// Tests: the translation counts back to the start.
+void reset_translation_counts() noexcept;
 
 // ---- host.rs ----
 // The root signature `device` makes of the serialized `bytes`, made once per
@@ -71,6 +79,13 @@ struct Fallback {
 namespace make {
 class Pending;
 }
+
+namespace detail {
+// Tests and refdiff: a title pipeline of `shaders` whose host pipeline is
+// `host`, handed out as `create_*` hands one out but not queued for the
+// workers nor listed (let go through its table, slot 2).
+[[nodiscard]] This new_pipeline(Shaders shaders, std::shared_ptr<make::Pending> host, bool builder);
+}  // namespace detail
 
 // ---- created.rs ----
 //
@@ -390,6 +405,9 @@ void end();
 // kept on disk, asks vkd3d-proton to keep no cache of its own
 // (`pipeline_library_app_cache` in VKD3D_CONFIG).
 void prepare_host();
+// Diagnostics: the counts' line of the diagnostics report, as the Rust's
+// `say` has it (one line; the saves' and the end's stay four here).
+void report();
 
 namespace detail {
 void set_warming(bool warming, bool passed);
@@ -453,6 +471,16 @@ struct Counts {
 // Tests: forgets the folder, the store, the device's identity and the
 // switches read (not the counts).
 void reset();
+// Refdiff and tests: the counts `report` says, added as the writer, the reads
+// and the creations add them (`kind`: of kKinds, for WithBlob, Without and
+// the blobs' bytes), and all of them back to the start.
+enum class Count : u8 { Absent, Damaged, Written, WrittenBytes, WriteFailed, BlobFailed, Queue, QueuePeak };
+void add_count(Count what, u64 n) noexcept;
+enum class Time : u8 { Write, GetBlob, Read, WithBlob, Without };
+void add_time(Time what, usize kind, u64 us) noexcept;
+void add_blob_bytes(usize kind, u64 n) noexcept;
+void add_refused(i32 code);
+void reset_counts();
 }  // namespace detail
 
 template <class F>
@@ -752,6 +780,14 @@ class Pending {
   std::atomic<bool> dropped_once{false};
   // The quad mask variant of this one's pipeline, made with its graphics state.
   std::shared_ptr<Pending> base;
+  // Diagnostics: draws and dispatches dropped while it was being made: how
+  // many, the first and the last frame (note_dropped).
+  std::mutex dropped_mu;
+  std::optional<std::array<u64, 3>> dropped;
+
+  // Diagnostics: its shaders with the title's names for them, from their
+  // containers: "<stage> <hash> <name or ?>, ..." (make.rs's `named`).
+  [[nodiscard]] std::string named_entries() const;
 
  private:
   Pending() = default;
@@ -767,6 +803,22 @@ class Pending {
                                  const GraphicsState* graphics);
 // The key of the quad mask variant of the pipeline with `key`.
 [[nodiscard]] std::string quad_key(std::string_view key);
+
+// Diagnostics.
+// The title's name of a shader (`PS_<name>_<hash>_Wrapped`), as its container
+// holds it: the name characters before the first "_Wrapped", with it.
+[[nodiscard]] std::optional<std::string_view> entry_name(std::span<const u8> container);
+// A draw or dispatch with `p` was dropped while it was being made: its first
+// such drop is said at once, with the shaders' names; how many there were,
+// and in which frames, when it is made (`made_after_drops`).
+void note_dropped(Pending& p);
+// The end of Pending::make: the drops `note_dropped` counted, said and
+// forgotten.
+void made_after_drops(Pending& p);
+// Why `p` has no host pipeline: its shaders that do not translate ("<stage>
+// <hash> + ..."), else "refused [<stage> <hash>, ...]" or "being made"; none
+// if it has one.
+[[nodiscard]] std::optional<std::string> missing(const Pending& p);
 
 // The one pipeline with `p`'s key (title pipelines by key: the title's
 // creation of one the list named gets the one queued or made already, and so

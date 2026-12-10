@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <map>
 #include <mutex>
 
@@ -936,6 +937,55 @@ void prepare_host() {
            log_arg("config", *with));
 }
 
+void report() {
+  if (!diagnostics()) return;
+  State& s = state();
+  const CountsState& c = s.counts;
+  const auto load = [](const std::atomic<u64>& v) { return v.load(std::memory_order_relaxed); };
+  // "<n> in <total> ms, longest <longest> ms".
+  const auto text = [&](const Timed& t) {
+    return std::format("{} in {:.1f} ms, longest {:.1f} ms", load(t.n), static_cast<f64>(load(t.total)) / 1e3,
+                       static_cast<f64>(load(t.longest)) / 1e3);
+  };
+  std::string refused;
+  {
+    std::lock_guard lock(s.refused_mu);
+    u64 n = 0;
+    std::string codes;
+    for (const auto& [code, count] : s.refused) {
+      n += count;
+      codes += std::format("{}{} with {:#x}", codes.empty() ? "" : ", ", count, static_cast<u32>(code));
+    }
+    refused = codes.empty() ? "0" : std::format("{} ({})", n, codes);
+  }
+  const auto by_kind = [&](const std::array<Timed, 3>& timed) {
+    std::string out;
+    for (usize i = 0; i < kKinds.size(); ++i)
+      out += std::format("{}{} {}", i == 0 ? "" : "; ", kKinds[i], text(timed[i]));
+    return out;
+  };
+  std::string blob_mb;
+  u64 loaded_n = 0, made_n = 0;
+  for (usize i = 0; i < kKinds.size(); ++i) {
+    blob_mb += std::format("{}{} {:.0f}", i == 0 ? "" : "; ", kKinds[i], static_cast<f64>(load(c.blob_bytes[i])) / 1e6);
+    loaded_n += load(c.with_blob[i].n);
+    made_n += load(c.without[i].n);
+  }
+  pipeline::detail::diag_line(
+      Level::Debug,
+      std::format("pipeline blobs since the start: pipelines created with their blob and made without one (no entry "
+                  "on disk, a damaged entry, or a blob the host refused, by result code), entries written by the "
+                  "writer thread and their MB, its queue now and at most, and the times: writes, GetCachedBlob, "
+                  "reads, creation with a blob and without by kind, and the MB of the blobs created with by kind "
+                  "at=the diagnostics report loaded_with_blob={} made_without={} no_entry={} damaged={} refused={} "
+                  "written={} written_mb={:.1f} write_failed={} no_blob_from_host={} queue_now={} queue_peak={} "
+                  "writes={} get_cached_blob={} reads={} create_with_blob={} create_without={} blob_mb={}",
+                  loaded_n, made_n, load(c.absent), load(c.damaged), refused, load(c.written),
+                  static_cast<f64>(load(c.written_bytes)) / 1e6, load(c.write_failed), load(c.blob_failed),
+                  load(c.queue), load(c.queue_peak), text(c.write), text(c.get_blob), text(c.read),
+                  by_kind(c.with_blob), by_kind(c.without), blob_mb));
+}
+
 namespace detail {
 
 void set_warming(bool warming_now, bool passed) { t_warming = {warming_now, passed}; }
@@ -978,6 +1028,50 @@ void reset() {
   s.blobs_on.reset();
   s.retained_cap.reset();
   s.vkd3d_host.reset();
+}
+
+void add_count(Count what, u64 n) noexcept {
+  CountsState& c = state().counts;
+  std::atomic<u64>* const counts[] = {&c.absent,       &c.damaged,     &c.written, &c.written_bytes,
+                                      &c.write_failed, &c.blob_failed, &c.queue,   &c.queue_peak};
+  counts[static_cast<usize>(what)]->fetch_add(n, std::memory_order_relaxed);
+}
+
+void add_time(Time what, usize kind, u64 us) noexcept {
+  CountsState& c = state().counts;
+  Timed* const timed[] = {&c.write, &c.get_blob, &c.read, &c.with_blob[kind], &c.without[kind]};
+  timed[static_cast<usize>(what)]->add(std::chrono::microseconds(us));
+}
+
+void add_blob_bytes(usize kind, u64 n) noexcept {
+  state().counts.blob_bytes[kind].fetch_add(n, std::memory_order_relaxed);
+}
+
+void add_refused(i32 code) {
+  State& s = state();
+  std::lock_guard lock(s.refused_mu);
+  s.refused[code] += 1;
+}
+
+void reset_counts() {
+  State& s = state();
+  CountsState& c = s.counts;
+  for (std::atomic<u64>* v :
+       {&c.absent, &c.damaged, &c.written, &c.written_bytes, &c.write_failed, &c.blob_failed, &c.queue, &c.queue_peak})
+    v->store(0, std::memory_order_relaxed);
+  const auto zero = [](Timed& t) {
+    t.n.store(0, std::memory_order_relaxed);
+    t.total.store(0, std::memory_order_relaxed);
+    t.longest.store(0, std::memory_order_relaxed);
+  };
+  for (Timed* t : {&c.write, &c.get_blob, &c.read, &c.in_play_from_blob, &c.in_play_compiled}) zero(*t);
+  for (usize i = 0; i < kKinds.size(); ++i) {
+    zero(c.with_blob[i]);
+    zero(c.without[i]);
+    c.blob_bytes[i].store(0, std::memory_order_relaxed);
+  }
+  std::lock_guard lock(s.refused_mu);
+  s.refused.clear();
 }
 
 }  // namespace detail

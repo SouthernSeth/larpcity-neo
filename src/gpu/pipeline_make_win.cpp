@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <format>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -1297,6 +1298,78 @@ void Pending::make() {
     host_pipeline.reset();
   }
   notify_done();
+  made_after_drops(*this);
+}
+
+std::string Pending::named_entries() const {
+  std::string out;
+  for (const auto& s : shaders) {
+    if (!out.empty()) out += ", ";
+    out += std::format("{} {} {}", s->stage, s->hash, entry_name(s->container()).value_or("?"));
+  }
+  return out;
+}
+
+std::optional<std::string_view> entry_name(std::span<const u8> container) {
+  constexpr std::string_view kEnd = "_Wrapped";
+  const auto found = std::ranges::search(container, kEnd, {}, {}, [](char c) { return static_cast<u8>(c); });
+  if (found.empty()) return std::nullopt;
+  const usize end = static_cast<usize>(found.end() - container.begin());
+  usize start = end;
+  while (start > 0) {
+    const u8 b = container[start - 1];
+    const bool name = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_';
+    if (!name) break;
+    --start;
+  }
+  return std::string_view(reinterpret_cast<const char*>(container.data()) + start, end - start);
+}
+
+void note_dropped(Pending& p) {
+  if (!diagnostics()) return;
+  const u64 frame = pipeline::detail::diag_frame();
+  {
+    std::lock_guard lock(p.dropped_mu);
+    if (p.dropped) {
+      (*p.dropped)[0] += 1;
+      (*p.dropped)[2] = frame;
+      return;
+    }
+    p.dropped = std::array<u64, 3>{1, frame, frame};
+  }
+  pipeline::detail::diag_line(
+      Level::Debug,
+      std::format("pipeline: a draw or dispatch dropped while it is being made (the first with this pipeline) "
+                  "frame={} lasting={} shaders={}",
+                  frame, p.lasting(), p.named_entries()));
+}
+
+void made_after_drops(Pending& p) {
+  std::optional<std::array<u64, 3>> dropped;
+  {
+    std::lock_guard lock(p.dropped_mu);
+    dropped = std::exchange(p.dropped, std::nullopt);
+  }
+  if (!dropped || !diagnostics()) return;
+  const auto [count, first, last] = *dropped;
+  pipeline::detail::diag_line(
+      Level::Debug, std::format("pipeline: made after draws or dispatches with it were dropped while it was being "
+                                "made count={} first={} last={} shaders={}",
+                                count, first, last, p.named_entries()));
+}
+
+std::optional<std::string> missing(const Pending& p) {
+  const auto* made = p.made.get();
+  if (made == nullptr) return "being made";
+  if (*made != nullptr) return std::nullopt;
+  std::string failed;
+  for (const auto& s : p.shaders)
+    if (s->translation_failed()) {
+      if (!failed.empty()) failed += " + ";
+      failed += s->text();
+    }
+  if (failed.empty()) return "refused " + named(p.shaders);
+  return failed;
 }
 
 std::shared_ptr<Pending> shared(std::shared_ptr<Pending> p) {

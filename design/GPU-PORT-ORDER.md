@@ -163,3 +163,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `pipeline`'s diagnostics (`gpu/pipeline.h`, `gpu/pipeline_parts.h`): the drops by reason (`note_drop`,
+  `note_why`, `note_why_of`, `take_drops`), make.rs's dropped-while-made notes (`note_dropped`, `missing`, the
+  title's shader names) and the line when such a pipeline is made, the live-quad, lane-read and LDS-meeting
+  counts at translation with their report lines, and blobs.rs's report line. Built always and kept when
+  `diagnostics()` (`LARP_DIAGNOSTICS`); `capture::op` and `frame::current` go through `PipelineHooks`,
+  `emit::live_quad_kills` and `emit::lane_reads` through `TranslatorHooks`. `refdiff_gpu_pipeline_diag`
+  compares them with the three files' items as they are.

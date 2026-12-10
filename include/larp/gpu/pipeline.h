@@ -20,16 +20,20 @@
 // (gpu/shader_cache.h): with none set no shader translates and no host
 // pipeline is made, and the title's pipelines keep their containers.
 //
-// Not ported: what the Rust builds only with its `diagnostics` feature (the
-// drops by reason, the dropped-while-made notes, the live-quad, lane-read
-// and LDS-meeting counts, the blobs' report line), and `stacks_at_stall`,
-// which only hands a function to `stall`.
+// What the Rust builds only with its `diagnostics` feature (the drops by
+// reason, the dropped-while-made notes, the live-quad, lane-read and
+// LDS-meeting counts, the blobs' report line) is built always here and kept
+// when `diagnostics()`: in LARP_DIAGNOSTICS builds, or as the tests set it.
+// What it asks of `capture` goes through PipelineHooks, and the translator's
+// counts through TranslatorHooks. Not ported: `stacks_at_stall`, which only
+// hands a function to `stall`.
 #pragma once
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -373,6 +377,12 @@ struct PipelineHooks {
   void (*overlay_hide_top)() = nullptr;
   // stall::doing(what, frame), from true until the note is dropped (false).
   void (*stall_doing)(Doing what, u64 frame, bool begins) = nullptr;
+  // --- diagnostics ---
+  // capture::op(list, what): a line of the captured frame's listing, made
+  // (`what` called) only when the capture takes it.
+  void (*capture_op)(usize list, const std::function<std::string()>& what) = nullptr;
+  // frame::current, for the dropped-while-made notes (null: frame::current()).
+  u64 (*frame_current)() = nullptr;
 };
 // Set at start-up, before any pipeline is created.
 void set_pipeline_hooks(const PipelineHooks& hooks) noexcept;
@@ -461,6 +471,33 @@ void save_pipeline_cache();
 // the other hooks.
 void install() noexcept;
 
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+// Counts a draw or dispatch of `pipeline` (null: none set) skipped by
+// LARP_SKIP_PIPELINES or dropped for want of a host pipeline, by its reason:
+// "skipped shader <hash>", the shaders that do not translate, "refused [...]"
+// or "being made" (that one also noted on the pipeline, make::note_dropped).
+// Nothing for one that has its host pipeline.
+void note_drop(This pipeline);
+// Counts a draw or dispatch dropped for `why`.
+void note_why(std::string why);
+// `note_why` for a draw or dispatch of `pipeline` (null: none): its line of
+// the captured frame's listing ("DROPPED <why>") names the pipeline's
+// programs, and whether they are the structure builder's.
+void note_why_of(This pipeline, std::string why);
+// The drops counted since the last call, most first (ties by reason).
+[[nodiscard]] std::vector<std::pair<std::string, u64>> take_drops();
+// The diagnostics report's lines: the pipeline blobs' counts (blobs'
+// `report`); the pixel programs whose killed lanes go on with their quad; the
+// cross-lane reads as the console's; the compute programs whose console waves
+// are two host waves meeting around their LDS accesses (all since the start).
+void blobs_report();
+void live_quads_report();
+void lane_reads_report();
+void lds_meetings_report();
+
 namespace detail {
 // Shader hashes as LARP_SKIP_PIPELINES names them: 16 hex digits each,
 // comma-separated, lower-cased; others are said and ignored.
@@ -475,6 +512,12 @@ void set_skip_hashes(std::vector<std::string> hashes);
 [[nodiscard]] bool stores_images(const shader::NativeProgram& program);
 // Tests: title pipelines alive.
 [[nodiscard]] u64 alive() noexcept;
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), where their lines go (null: the log, at the Rust's level), and the
+// drops and the translation counts back to the start (not the blobs').
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics();
 }  // namespace detail
 
 }  // namespace larp::gpu::pipeline

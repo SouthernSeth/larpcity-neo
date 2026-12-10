@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 
 #include "larp/core/log.h"
 #include "larp/core/prof.h"
@@ -23,6 +24,19 @@ std::atomic<u64> g_kept_translations{0}, g_kept_translation_bytes{0};
 // The time taken to have a translation, in ns: by the thread that made it,
 // and by threads that waited for another's to be made.
 std::array<std::atomic<u64>, 2> g_translation_ns{};
+
+// Diagnostics. Pixel programs translated (or taken from the cache) whose
+// killed lanes go on with their quad, and their kills (emit::live_quad_kills).
+std::array<std::atomic<u64>, 2> g_live_quads{};
+// Compute programs translated (or taken from the cache), not replaced, whose
+// console waves run as two host waves that meet around their LDS accesses,
+// with their meetings made and left out (HostShader::lds_meetings).
+std::array<std::atomic<u64>, 3> g_lds_meetings{};
+// Programs translated (or taken from the cache) that read other lanes as the
+// console's lanes, and those instructions, by kind (emit::lane_reads): pixel
+// reads within a quad, compute samples with implicit derivatives,
+// ds_bpermute_b32 in a compute wave of 64.
+std::array<std::atomic<u64>, 6> g_lane_reads{};
 
 // `cell`'s translation, made by `init` on first use, its time counted unless
 // it was there already.
@@ -192,6 +206,18 @@ const Translated* Shader::translated() const {
     }
     if (done) {
       if (hooks.halves_translated != nullptr) hooks.halves_translated(hash, stage, done->host);
+      if (diagnostics()) {
+        const auto [made, left] = done->host.lds_meetings;
+        if (made + left > 0) {
+          g_lds_meetings[0].fetch_add(1, std::memory_order_relaxed);
+          g_lds_meetings[1].fetch_add(made, std::memory_order_relaxed);
+          g_lds_meetings[2].fetch_add(left, std::memory_order_relaxed);
+          detail::diag_line(Level::Debug, std::format("console waves in two host waves: LDS meetings made, and left "
+                                                      "out where no LDS write lies since they met hash={} made={} "
+                                                      "left={}",
+                                                      hash, made, left));
+        }
+      }
       g_kept_translations.fetch_add(1, std::memory_order_relaxed);
       g_kept_translation_bytes.fetch_add(done->host.dxil.size(), std::memory_order_relaxed);
       LARP_LOG(Trace, "gpu", "shader: translated", log_arg("stage", stage), log_arg("hash", hash),
@@ -207,6 +233,24 @@ const Translated* Shader::translated() const {
                  "killed lanes: leave at the kill in this program, which does not translate with them going on with "
                  "their quad",
                  log_arg("hash", hash), log_arg("error", *e));
+    if (diagnostics() && done) {
+      if (stage == "pixel") {
+        const usize kills = translator.live_quad_kills != nullptr ? translator.live_quad_kills(container_) : 0;
+        if (kills > 0) {
+          g_live_quads[0].fetch_add(1, std::memory_order_relaxed);
+          g_live_quads[1].fetch_add(kills, std::memory_order_relaxed);
+          detail::diag_line(Level::Trace,
+                            std::format("killed lanes go on with their quad hash={} kills={}", hash, kills));
+        }
+      }
+      const std::array<usize, 3> reads =
+          translator.lane_reads != nullptr ? translator.lane_reads(container_) : std::array<usize, 3>{};
+      for (usize k = 0; k < reads.size(); ++k)
+        if (reads[k] > 0) {
+          g_lane_reads[2 * k].fetch_add(1, std::memory_order_relaxed);
+          g_lane_reads[2 * k + 1].fetch_add(reads[k], std::memory_order_relaxed);
+        }
+    }
     if (!done) return std::nullopt;
     return std::move(*done);
   });
@@ -250,6 +294,38 @@ std::array<u64, 2> translation_ns() noexcept {
   return {g_translation_ns[0].load(std::memory_order_relaxed), g_translation_ns[1].load(std::memory_order_relaxed)};
 }
 
+void lds_meetings_report() {
+  if (!diagnostics()) return;
+  const auto n = [](usize k) { return g_lds_meetings[k].load(std::memory_order_relaxed); };
+  detail::diag_line(Level::Debug,
+                    std::format("compute programs whose console waves are two host waves meeting around their LDS "
+                                "accesses: {} translated since the start, {} meetings made in them and {} left out "
+                                "where no LDS write lies since they met (each named in a line \"console waves in two "
+                                "host waves\")",
+                                n(0), n(1), n(2)));
+}
+
+void lane_reads_report() {
+  if (!diagnostics()) return;
+  const auto n = [](usize k) { return g_lane_reads[k].load(std::memory_order_relaxed); };
+  detail::diag_line(Level::Debug,
+                    std::format("cross-lane reads as the console's, translated since the start: pixel programs "
+                                "reading within their quads through quad operations (helper lanes included) {} ({} "
+                                "reads); compute programs sampling by gradients from their quads {} ({} samples); "
+                                "compute programs permuting within each half of a wave of 64 {} ({} permutes)",
+                                n(0), n(1), n(2), n(3), n(4), n(5)));
+}
+
+void live_quads_report() {
+  if (!diagnostics()) return;
+  detail::diag_line(
+      Level::Debug,
+      std::format("pixel programs whose killed lanes go on with their quad "
+                  "(structure::live_quad_sources): {} translated since the start, {} kills in them "
+                  "(each named in a line \"killed lanes go on with their quad\")",
+                  g_live_quads[0].load(std::memory_order_relaxed), g_live_quads[1].load(std::memory_order_relaxed)));
+}
+
 std::shared_ptr<Shader> quad_mask_stage(const Shader& first) {
   const Translated* const base = first.translated();
   if (base == nullptr) return nullptr;
@@ -271,6 +347,12 @@ std::shared_ptr<Shader> quad_mask_stage(const Shader& first) {
 }
 
 namespace detail {
+
+void reset_translation_counts() noexcept {
+  for (auto& n : g_live_quads) n.store(0, std::memory_order_relaxed);
+  for (auto& n : g_lds_meetings) n.store(0, std::memory_order_relaxed);
+  for (auto& n : g_lane_reads) n.store(0, std::memory_order_relaxed);
+}
 
 // Whether a console program can store to buffer memory: it has a buffer,
 // typed-buffer, scalar-memory, flat or global store or atomic, or code that

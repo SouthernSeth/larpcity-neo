@@ -61,6 +61,12 @@ struct TranslatorHooks {
                                                              const std::span<const u8>* ps) = nullptr;
   // emit::sites::listed: whether the program with this hash has sites in the table.
   bool (*sites_listed)(u64 hash) = nullptr;
+  // Diagnostics (pipeline's counts at a translation; null: none):
+  // emit::live_quad_kills, the kills of a pixel program whose killed lanes go
+  // on with their quad; emit::lane_reads, the instructions that read other
+  // lanes as the console's, by kind.
+  usize (*live_quad_kills)(std::span<const u8> container) = nullptr;
+  std::array<usize, 3> (*lane_reads)(std::span<const u8> container) = nullptr;
 };
 // Set at start-up, before any shader is translated.
 void set_translator_hooks(const TranslatorHooks& hooks) noexcept;

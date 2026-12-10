@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <unordered_map>
 
 #include "larp/core/hash.h"
 #include "larp/core/log.h"
@@ -95,6 +96,22 @@ std::optional<std::string> skipped_shader(std::span<const std::shared_ptr<Shader
   for (const auto& shader : shaders)
     if (std::ranges::find(*s.hashes, shader->hash) != s.hashes->end()) return shader->hash;
   return std::nullopt;
+}
+
+// ---- Diagnostics' state ----
+
+// -1: LARP_DIAGNOSTICS decides; 0, 1: set by the tests.
+std::atomic<int> g_diag_forced{-1};
+std::atomic<void (*)(std::string_view)> g_sink{nullptr};
+
+// Draws and dispatches dropped since the last take_drops, by reason.
+struct Drops {
+  std::mutex mu;
+  std::unordered_map<std::string, u64> by_why;
+};
+Drops& drops() {
+  static Drops& d = *new Drops;
+  return d;
 }
 
 // The stage's container, if it has one.
@@ -318,6 +335,113 @@ void install() noexcept {
   h.pipeline_bound = &bound;
   list::set_list_hooks(h);
 }
+
+// ---- Diagnostics ----
+
+bool diagnostics() noexcept {
+  const int forced = g_diag_forced.load(std::memory_order_relaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
+
+void note_drop(This self) {
+  if (!diagnostics()) return;
+  std::optional<std::string> why;
+  if (self == nullptr) {
+    why = "no pipeline set";
+  } else {
+    const Pipeline& p = pipeline_of(self);
+    if (const auto hash = skipped_shader(p.shaders)) {
+      why = "skipped shader " + *hash;
+    } else {
+      why = make::missing(*p.host);
+      if (why == "being made") make::note_dropped(*p.host);
+    }
+  }
+  if (why) note_why_of(self, std::move(*why));
+}
+
+void note_why(std::string why) { note_why_of(nullptr, std::move(why)); }
+
+void note_why_of(This self, std::string why) {
+  if (!diagnostics()) return;
+  if (g_hooks.capture_op != nullptr)
+    g_hooks.capture_op(0, [&] {
+      std::string line = "DROPPED " + why;
+      if (self != nullptr) {
+        const Pipeline& p = pipeline_of(self);
+        for (const auto& shader : p.shaders) {
+          line += " | ";
+          line += shader->hash;
+          if (p.builder) line += " (the structure builder's)";
+        }
+      }
+      return line;
+    });
+  Drops& d = drops();
+  std::lock_guard lock(d.mu);
+  d.by_why[std::move(why)] += 1;
+}
+
+std::vector<std::pair<std::string, u64>> take_drops() {
+  std::unordered_map<std::string, u64> taken;
+  {
+    Drops& d = drops();
+    std::lock_guard lock(d.mu);
+    taken.swap(d.by_why);
+  }
+  std::vector<std::pair<std::string, u64>> out(std::make_move_iterator(taken.begin()),
+                                               std::make_move_iterator(taken.end()));
+  // Frame reports only show the first 40 reasons: ties are ordered, so the
+  // map's order cannot change which reasons appear.
+  std::ranges::sort(out, [](const auto& a, const auto& b) {
+    if (a.second != b.second) return a.second > b.second;
+    return a.first < b.first;
+  });
+  return out;
+}
+
+void blobs_report() { blobs::report(); }
+
+namespace detail {
+
+void set_diagnostics(std::optional<bool> on) noexcept {
+  g_diag_forced.store(on ? (*on ? 1 : 0) : -1, std::memory_order_relaxed);
+}
+
+void set_line_sink(void (*sink)(std::string_view line)) noexcept { g_sink.store(sink, std::memory_order_relaxed); }
+
+void reset_diagnostics() {
+  {
+    Drops& d = drops();
+    std::lock_guard lock(d.mu);
+    d.by_why.clear();
+  }
+  reset_translation_counts();
+}
+
+void diag_line(Level level, std::string_view text) {
+  if (const auto sink = g_sink.load(std::memory_order_relaxed))
+    sink(text);
+  else
+    log_text(level, "gpu", text);
+}
+
+u64 diag_frame() noexcept { return g_hooks.frame_current != nullptr ? g_hooks.frame_current() : frame::current(); }
+
+This new_pipeline(Shaders shaders, std::shared_ptr<make::Pending> host, bool builder) {
+  auto* const pipeline = new Pipeline(kFunctions.data());
+  pipeline->host = std::move(host);
+  pipeline->builder = builder;
+  pipeline->shaders = std::move(shaders);
+  object::add_ref(&pipeline->header);
+  return &pipeline->header;
+}
+
+}  // namespace detail
 
 namespace detail {
 

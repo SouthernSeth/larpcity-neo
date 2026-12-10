@@ -590,6 +590,7 @@ if(LARP_TESTS)
     tests/unit/gpu/queue_test.cpp
     tests/unit/gpu/list_test.cpp
     tests/unit/gpu/pipeline_test.cpp
+    tests/unit/gpu/pipeline_diag_test.cpp
     tests/unit/gpu/query_test.cpp
     tests/unit/gpu/resource_test.cpp
     tests/unit/gpu/formats_test.cpp
@@ -1572,6 +1573,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # The diagnostics of pipeline.rs, pipeline/make.rs and pipeline/blobs.rs: the drops by reason, the dropped-while-made
+  # notes, the counts at translation and the report's lines (tools/refdiff_gpu_pipeline_diag.cpp; refdiff-rs takes each item
+  # of the three files as it is).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_pipeline_diag.cpp)
+  add_test(NAME refdiff_gpu_pipeline_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-pipeline-diag -DARGS=1000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_pipeline_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_pipeline_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)
