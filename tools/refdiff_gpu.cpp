@@ -1773,6 +1773,8 @@ int gpu_mvfg_run(int argc, char** argv);
 int gpu_slfg_init_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_indirect.cpp: draw.rs's State::execute_indirect; -1 where the mode is not its.
 int gpu_draw_indirect_run(int argc, char** argv);
+// tools/refdiff_gpu_texevents_diag.cpp: texevents.rs's diagnostics; -1 where the mode is not its.
+int gpu_texevents_diag_run(int argc, char** argv);
 
 int gpu_run(int argc, char** argv) {
   if (const int mem = gpu_mem_run(argc, argv); mem >= 0) return mem;
@@ -1828,6 +1830,7 @@ int gpu_run(int argc, char** argv) {
   if (const int cardzones_list = gpu_cardzones_list_run(argc, argv); cardzones_list >= 0) return cardzones_list;
   if (const int cardzones_sums = gpu_cardzones_sums_run(argc, argv); cardzones_sums >= 0) return cardzones_sums;
   if (const int queues_slotfree = gpu_queues_slotfree_run(argc, argv); queues_slotfree >= 0) return queues_slotfree;
+  if (const int texevents_diag = gpu_texevents_diag_run(argc, argv); texevents_diag >= 0) return texevents_diag;
   if (const int draws = gpu_draw_run(argc, argv); draws >= 0) return draws;
   if (const int copies3 = gpu_draw_copies_run(argc, argv); copies3 >= 0) return copies3;
   if (const int set4 = gpu_draw_set_run(argc, argv); set4 >= 0) return set4;

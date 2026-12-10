@@ -190,6 +190,7 @@ target_sources(larp_gpu PRIVATE src/gpu/output_mode.cpp src/gpu/dof.cpp src/gpu/
   $<$<PLATFORM_ID:Windows>:src/gpu/texevents_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/texevents_registry_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/texevents_objects_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/texevents_diag.cpp>
   src/gpu/shadow.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/mips_win.cpp>
   src/gpu/regions.cpp src/gpu/bufobj.cpp src/gpu/shadow_table.cpp src/gpu/shadow_copy.cpp
@@ -618,7 +619,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/small_leaves_test.cpp tests/unit/gpu/ownedslab_test.cpp
     tests/unit/gpu/barriers_test.cpp tests/unit/gpu/hudless_test.cpp
     tests/unit/gpu/descriptor_stage_test.cpp tests/unit/gpu/texevents_test.cpp
-    tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/shadow_test.cpp
+    tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/texevents_diag_test.cpp tests/unit/gpu/shadow_test.cpp
     tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp
     tests/unit/gpu/bufobj_test.cpp tests/unit/gpu/shadow_table_test.cpp
     tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp)
@@ -1572,6 +1573,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # texevents.rs's diagnostics: the counts, the waits and picks, the check and the doubts, the mip counts and the
+  # report (tools/refdiff_gpu_texevents_diag.cpp; refdiff-rs runs texevents.rs as it is, on a WARP device).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_texevents_diag.cpp)
+  add_test(NAME refdiff_gpu_texevents_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-texevents-diag -DARGS=400
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_texevents_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_texevents_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)

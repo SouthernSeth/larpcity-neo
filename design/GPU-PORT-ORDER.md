@@ -163,3 +163,12 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `texevents`' diagnostics (`gpu/texevents.h`, `src/gpu/texevents_diag.cpp`): the per-frame counts
+  (`stats`), the times, the waits of copies and the stage binds' picks (`picked`), the check (hashes at
+  each read, again round robin each frame, and at the uses of fed texture objects: `serves`), the doubts
+  followed until a later event or a release settles them, the levels not there at a read, what is seen
+  of each texture object (`seen`), the mip counts' detours (`mips`) and `report`. Built always and kept
+  when `diagnostics()` (`LARP_DIAGNOSTICS`); texlevels, writers' return chains, texture's
+  `mapped_bytes`, resource's `describe_at` and list writes and descriptor's makings go through
+  `TexeventsHooks`. `refdiff_gpu_texevents_diag` compares the registry's part and the report with
+  texevents.rs on a WARP device.
