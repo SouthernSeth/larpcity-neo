@@ -13,9 +13,14 @@
 // shader_replace) goes through HostHooks; with no device there is no host
 // heap.
 //
-// Not ported: what the Rust builds only with its `diagnostics` feature
-// (drawstat, nullviews, the slot descriptions and pick keys, the loop
-// report's slot, the device-write counts), and Tracy's zones.
+// The `diagnostics`-feature counts this module adds to descriptor.h's (the
+// raw view shifts stored and left, the makings at a view's write, the record
+// counts of lingers refused, writes that waited and slots made again) are
+// built always and kept when `descriptor::diagnostics()`. Not ported: the
+// rest of what the Rust builds only with that feature (drawstat, nullviews,
+// the slot descriptions and pick keys, the loop report's slot, the
+// device-write counts, texevents' `nulled_naming` at a null), and Tracy's
+// zones.
 #pragma once
 
 #include <algorithm>
@@ -165,6 +170,9 @@ class Shifts {
 // holds a view that begins `shift` bytes early. By the slot's one maker at a
 // time.
 void write_shift(const Shifts* shifts, u32 index, u32 shift) noexcept;
+// Diagnostics: the report's line of the shifts write_shift stored to a table
+// and of those its slot held already, per frame since the last.
+void shifts_line(f64 frames);
 
 // Each is named for the Rust function it stands for; null: the part is not
 // there. A resource handed out is a reference of the caller's unless said
@@ -781,6 +789,8 @@ void install() noexcept;
 namespace detail {
 // Tests: the limit is probed again, and the heaps' ranges forgotten.
 void reset() noexcept;
+// Diagnostics: the shifts stored and left as they were, now.
+[[nodiscard]] std::array<u64, 2> shifts_set() noexcept;
 }  // namespace detail
 
 }  // namespace larp::gpu::descriptor::host

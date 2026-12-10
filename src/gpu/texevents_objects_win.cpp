@@ -229,7 +229,8 @@ usize feed(u64 address, std::vector<resource::AtAddress> found, Fill fill, bool 
   const usize uploaded = feed_made(address, std::move(found), fill, host_wrote, from, unmade);
   // (A statement of the title's about a texture with no host copy yet: the
   // copy is made at the statement's drain, not at a use.)
-  for (const object::This resource : unmade) (void)resource::host_copy_stated(resource);
+  for (const object::This resource : unmade)
+    if (resource::host_copy_stated(resource)) descriptor::makings::add(descriptor::makings::kCopyAtStatement);
   return uploaded;
 }
 

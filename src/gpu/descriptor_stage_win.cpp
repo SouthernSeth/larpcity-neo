@@ -538,6 +538,21 @@ usize refused_kind(const View& view) {
   return 5;
 }
 
+// Diagnostics: where the memory [start, end) of a placed buffer view lies,
+// by whose lifetime it has in the title: 0 the transient pool (a page is used
+// again only once the GPU passed the submission that released it), 1
+// elsewhere in the graphics heap (`heap`, its runs: the frame heaps, dead at
+// the flip that selects their buffer again, and the pools and record regions
+// beside them, which stay), 2 anywhere else (buffer objects' memory,
+// streamed data).
+usize memory_class(std::span<const std::pair<u64, u64>> heap, std::pair<u64, u64> range) {
+  const auto [start, end] = range;
+  if (g_hooks.regions_in_execute_read != nullptr &&
+      g_hooks.regions_in_execute_read(static_cast<usize>(start), static_cast<usize>(end - start)))
+    return 0;
+  return detail::within(heap, start, end) ? 1 : 2;
+}
+
 // A thread's own: the staging slots it took and has not used, its set of
 // views of per-frame memory, and the views it made at a bind in that set.
 struct Mine {
@@ -717,6 +732,10 @@ std::expected<std::shared_ptr<KeptView>, Got> make_kept(View view, u64 key) {
     count(detail::kNNulls);
   else
     count(detail::kNMade + usize{placed} * 2 + usize{!buffer});
+  if (diagnostics() && range && placed && buffer && !null) {
+    const usize cls = with_mine([&](Mine& m) { return memory_class(m.heap, *range); });
+    count(detail::kNPlacedClass + cls);
+  }
   // The copy the view reads, as `readable` would resolve it now, if the
   // memory it was found by lies in `range`, whose changes make the view
   // again.
@@ -1283,6 +1302,7 @@ std::array<u32, 5> carry(const View& view, u32 i, u32 generation) {
     auto made = m.frame(*h, view, *range);
     if (!made) return {};
     count(detail::kNCarried);
+    if (diagnostics()) count(detail::kNCarriedClass + memory_class(m.heap, *range));
     return detail::carried_words(bare, Carried{made->first->index, made->first->slot, m.set->serial, made->second});
   });
 }
@@ -1424,7 +1444,7 @@ std::string text(std::mutex& mu, std::array<u64, kN>& seen, f64 frames) {
 }  // namespace
 
 void add(Way way) {
-  if (g_hooks.cardzones_times == nullptr || !g_hooks.cardzones_times()) return;
+  if (!diagnostics() && (g_hooks.cardzones_times == nullptr || !g_hooks.cardzones_times())) return;
   Local& l = t_local;
   ++l.counts[static_cast<usize>(way)];
   if (++l.adds == kTogether) {
@@ -1442,12 +1462,200 @@ void report(f64 frames) {
                        frames, text(mu, seen, frames)));
 }
 
+void line(f64 frames) {
+  static std::mutex mu;
+  static std::array<u64, kN> seen{};
+  descriptor::detail::diag_line(
+      kModule, std::format("  placed buffer views at the title's making per frame: {}", text(mu, seen, frames)));
+}
+
 std::array<u64, 4> totals() noexcept {
   std::array<u64, 4> out{};
   for (usize i = 0; i < kN; ++i) out[i] = g_total[i].load(std::memory_order_relaxed);
   return out;
 }
 }  // namespace ways
+
+void line(f64 frames) {
+  host::shifts_line(frames);
+  shapes_line(frames);
+  records::line(frames);
+  // The counts since the last line.
+  std::array<u64, detail::kNEnd> c{};
+  {
+    static std::mutex mu;
+    static std::array<u64, detail::kNEnd> seen{};
+    const std::lock_guard lock(mu);
+    for (usize i = 0; i < c.size(); ++i) {
+      const u64 now = g_counts[i].load(std::memory_order_relaxed);
+      c[i] = now - seen[i];
+      seen[i] = now;
+    }
+  }
+  const auto per = [&](usize n) { return static_cast<f64>(c[n]) / frames; };
+  static std::atomic<u64> seq_seen{0};
+  const u64 seq_now = g_seq.load(std::memory_order_relaxed);
+  const u64 changes = seq_now - seq_seen.exchange(seq_now, std::memory_order_relaxed);
+  const auto kept_in = [](const Table& table) {
+    usize n = 0;
+    for (const auto& page : table.pages) {
+      const Entry* const entries = page.load(std::memory_order_acquire);
+      if (entries == nullptr) continue;
+      for (usize i = 0; i < kPage; ++i) n += entries[i].key.load(std::memory_order_relaxed) != 0 ? 1 : 0;
+    }
+    return n;
+  };
+  const usize kept = kept_in(g_table);
+  const usize kept_named = kept_in(g_placed_table);
+  usize named = 0;
+  {
+    const std::lock_guard lock(g_named_mu);
+    if (g_named) named = g_named->by_record.size();
+  }
+  descriptor::detail::diag_line(
+      kModule,
+      std::format(
+          "  entries of views of placed memory whose end is told (placed textures, mip handles, pieces of "
+          "streamed buffers) per frame: {:.1f} given at a view's write and {:.1f} writes of a record that had "
+          "one ({:.1f} of both views of pieces), {:.1f} ended at the leaving of what they view, {:.1f} binds of "
+          "a record whose entry had ended (named by its words); now {} entries, {} with a kept view",
+          per(detail::kNNamed), per(detail::kNNamedAgain), per(detail::kNNamedPieces), per(detail::kNNamedEnded),
+          per(detail::kNNamedGone), named, kept_named));
+  // The views kept by address, by what they view and where: these are the
+  // ones a bind still searches for (take_placed).
+  {
+    struct Seen {
+      bool texture, unordered;
+      std::optional<u64> at;
+      std::array<bool, 3> copy;
+    };
+    std::vector<Seen> views;
+    for (Shard& shard : g_shared) {
+      const std::lock_guard lock(shard.mu);
+      if (!shard.map) continue;
+      for (const auto& [key, k] : *shard.map) {
+        const auto* const p = std::get_if<Placed>(&k->view);
+        std::array<bool, 3> copy{};
+        if (k->resolved && g_hooks.shadow_kind != nullptr) copy = g_hooks.shadow_kind(k->resolved->copy);
+        views.push_back(Seen{host::is_texture_view(k->view), p != nullptr && p->unordered,
+                             k->range ? std::optional<u64>(k->range->first) : std::nullopt, copy});
+      }
+    }
+    u32 textures = 0, unordered = 0, in_buffer = 0, in_pieces = 0, window = 0, owned = 0, fed = 0, unresolved = 0;
+    for (const Seen& v : views) {
+      textures += v.texture ? 1 : 0;
+      unordered += v.unordered ? 1 : 0;
+      in_buffer += v.at && g_hooks.shadow_extent != nullptr && g_hooks.shadow_extent(*v.at) ? 1 : 0;
+      in_pieces += v.at && g_hooks.pieces_holds != nullptr && g_hooks.pieces_holds(*v.at, 1) ? 1 : 0;
+      window += v.copy[0] ? 1 : 0;
+      owned += v.copy[1] ? 1 : 0;
+      fed += v.copy[2] ? 1 : 0;
+      unresolved += !(v.copy[0] || v.copy[1] || v.copy[2]) && !v.texture ? 1 : 0;
+    }
+    descriptor::detail::diag_line(
+        kModule,
+        std::format("  views kept by address now (a bind searches for each): {} in all, {} of textures, {} "
+                    "unordered; {} begin inside a title buffer registered at its address, {} in the range of the "
+                    "streamed buffers' pieces; by their host copy: {} a window of memory outside buffers, {} a buffer "
+                    "the GPU owns, {} the fed heap's, {} of buffers with another copy or none resolved",
+                    views.size(), textures, unordered, in_buffer, in_pieces, window, owned, fed, unresolved));
+  }
+  usize ranged = 0, ranged_placed = 0, placed = 0;
+  {
+    const std::lock_guard lock(g_ranged.mu);
+    if (g_ranged.ranged) ranged = g_ranged.ranged->size();
+  }
+  {
+    const std::lock_guard lock(g_ranged_placed_mu);
+    if (g_ranged_placed) ranged_placed = g_ranged_placed->size();
+  }
+  for (Shard& shard : g_shared) {
+    const std::lock_guard lock(shard.mu);
+    if (shard.map) placed += shard.map->size();
+  }
+  const detail::SlotsNow slots = detail::slots_now();
+  u64 refused = 0;
+  for (usize i = 0; i < 6; ++i) refused += c[detail::kNRefused + i];
+  descriptor::detail::diag_line(
+      kModule,
+      std::format(
+          "  staged views per frame: {:.0f} kept views made (table entries' buffer views {:.0f} and texture views "
+          "{:.0f}, placed buffer views {:.0f} and placed texture views {:.0f} kept by address, the title's null views "
+          "{:.0f}), {:.0f} made at a single slot (no staging slot), {:.0f} refused by their making (shader views of "
+          "textures {:.0f} and of buffers {:.0f}, unordered views of textures {:.0f} and of buffers {:.0f}, placed "
+          "buffer views {:.0f}, placed texture views {:.0f}), {:.0f} records naming no view; {:.1f} changes and {:.1f} "
+          "releases of resources with views told ({:.1f} of the changes outside the memory of all views of per-frame "
+          "memory; the changes searched {:.1f} size classes of the kept views' ranges and looked at {:.1f} kept views "
+          "of table entries, {:.1f} kept by address and {:.1f} views of per-frame memory), {:.1f} staged views they "
+          "cleared at the event and {:.1f} kept by address they met at the event, {:.1f} met by one while made, "
+          "{:.1f} kept by address found met at a use; let go {:.1f} kept views of table entries and {:.1f} kept by "
+          "address (idle {} frames, or cleared); now {} kept views of table entries ({} with a range), {} kept by "
+          "address ({} with a range), {} of {} staging slots handed out ({} given back)",
+          per(detail::kNMade + 0) + per(detail::kNMade + 1) + per(detail::kNMade + 2) + per(detail::kNMade + 3) +
+              per(detail::kNNulls),
+          per(detail::kNMade + 0), per(detail::kNMade + 1), per(detail::kNMade + 2), per(detail::kNMade + 3),
+          per(detail::kNNulls), per(detail::kNDirect), static_cast<f64>(refused) / frames, per(detail::kNRefused + 0),
+          per(detail::kNRefused + 1), per(detail::kNRefused + 2), per(detail::kNRefused + 3),
+          per(detail::kNRefused + 4), per(detail::kNRefused + 5), per(detail::kNGone),
+          static_cast<f64>(changes) / frames, per(detail::kNReleases), per(detail::kNPastFrames),
+          per(detail::kNSearched), per(detail::kNLooked), per(detail::kNLookedPlaced), per(detail::kNLookedFramed),
+          per(detail::kNCleared), per(detail::kNMetPlaced), per(detail::kNMetWhileMade), per(detail::kNStale),
+          per(detail::kNLetGo), per(detail::kNLetGoPlaced), kIdleFrames, kept, ranged, placed, ranged_placed,
+          slots.taken, slots.slots, slots.back));
+  const u64 alive = g_sets[0].load(std::memory_order_relaxed);
+  const u64 given_back = g_sets[2].load(std::memory_order_relaxed);
+  const u64 given = g_sets[3].load(std::memory_order_relaxed);
+  usize held = 0;
+  {
+    std::vector<std::shared_ptr<FrameSet>> open;
+    {
+      const std::lock_guard lock(g_open_sets_mu);
+      for (const auto& weak : g_open_sets)
+        if (auto set = weak.lock()) open.push_back(std::move(set));
+    }
+    for (const auto& set : open) {
+      const std::lock_guard lock(set->mu);
+      held += set->inner.slots.size();
+    }
+  }
+  descriptor::detail::diag_line(
+      kModule,
+      std::format(
+          "  views of per-frame memory per frame (placed buffer views in the title's graphics heap, in a slot "
+          "of a thread's set for the frame): {:.0f} made at the title's making of the view, its record carrying "
+          "the slot (in the transient pool {:.0f}, elsewhere in the graphics heap {:.0f}); {:.0f} made at a "
+          "bind (no slot carried, or one a change met) and {:.0f} found again so; placed buffer views kept by "
+          "address, by where their memory lies: transient pool {:.0f}, elsewhere in the graphics heap {:.0f}, "
+          "anywhere else {:.0f}; {:.1f} sets begun; now {} sets not ended with {} slots; since the start {} "
+          "sets given back with {} slots",
+          per(detail::kNCarried), per(detail::kNCarriedClass + 0), per(detail::kNCarriedClass + 1),
+          per(detail::kNFallbackMade), per(detail::kNFallbackFound), per(detail::kNPlacedClass + 0),
+          per(detail::kNPlacedClass + 1), per(detail::kNPlacedClass + 2), per(detail::kNSets), alive, held, given_back,
+          given));
+  usize waiting = 0, live = 0;
+  std::optional<u64> oldest;
+  u64 serial = 0;
+  {
+    const std::lock_guard lock(g_order_mu);
+    waiting = g_order.ended.size();
+    live = g_order.live.size();
+    if (!g_order.live.empty()) oldest = *g_order.live.begin();
+    serial = g_order.serial;
+  }
+  const std::string oldest_text =
+      oldest ? std::format("made live {} lists ago", serial - *oldest) : std::string("none");
+  static std::atomic<u64> serial_seen{0};
+  const u64 made_live = serial - serial_seen.exchange(serial, std::memory_order_relaxed);
+  descriptor::detail::diag_line(
+      kModule,
+      std::format(
+          "  the order of lists (staged views are given back only when no list that may name them is live) per "
+          "frame: {:.0f} lists made live, {:.0f} kept views and {:.1f} sets of views of per-frame memory ended; "
+          "now {} wait, {} lists are live, the oldest {}",
+          static_cast<f64>(made_live) / frames, per(detail::kNEndedViews), per(detail::kNEndedSets), waiting, live,
+          oldest_text));
+  ways::line(frames);
+}
 
 void install() {
   DescriptorHooks d = descriptor_hooks();

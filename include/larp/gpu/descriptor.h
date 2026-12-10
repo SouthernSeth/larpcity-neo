@@ -13,8 +13,11 @@
 // of parts not ported yet (texevents, mips' view writer, tablefill, the
 // shader translator's view limits) through DescriptorHooks.
 //
-// Not ported: what the Rust builds only with its `diagnostics` feature (the
-// counts and lines of the report, `named`, `views_kept`), and Tracy's zones.
+// What the Rust builds only with its `diagnostics` feature (the shapes
+// numbered and the views named whole, the makings and record counts and
+// their lines, `named`, `views_kept`) is built always and kept when
+// `diagnostics()` (LARP_DIAGNOSTICS builds, or as the tests set it). Not
+// ported: Tracy's zones.
 #pragma once
 
 #include <array>
@@ -22,6 +25,7 @@
 #include <compare>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -386,6 +390,71 @@ void forget(usize resource);
 // ListHooks (the target and depth records).
 void install() noexcept;
 
+// ---- Diagnostics ----
+
+// Whether they are kept (LARP_DIAGNOSTICS builds, or as the tests set it).
+[[nodiscard]] bool diagnostics() noexcept;
+
+// What the record at a handle names, for a reader of slot numbers the title
+// wrote into data (tableslots).
+struct Named {
+  enum class Kind : u8 {
+    Outside,  // the handle is no slot of a shader-visible view heap
+    None,     // no record of ours: `word` is the record's first word (0 from
+              // the title's free of the slot until its pool has it back)
+    Ended,    // a record of a view that has ended (its resource was released)
+    View,     // `view`
+  };
+  Kind kind = Kind::Outside;
+  u32 word = 0;
+  std::optional<View> view;
+};
+[[nodiscard]] Named named(u64 handle);
+
+// For the memory line: the distinct views kept, those of them free for
+// reuse, and the bytes the table and its index hold for them (an estimate:
+// an entry of the table, and one of the index with its share of a tree node;
+// the shapes, and the pages of their index); then the entries that are
+// constant buffer views and views of placed memory (those that did not fit a
+// record), the shapes of placed views kept, and the views named whole in
+// their records since the start: constant buffer views, views of placed
+// memory.
+[[nodiscard]] std::array<u64, 8> views_kept();
+
+// Since the start, what the title's statements made: slots made at the write
+// of a shader view the title placed at an object's memory, and those of them
+// the host made no view for; host copies of textures the title fills made at
+// a view's write because the title had stated them written, and such views
+// found by a slot made inside a drain (left to the next submission); host
+// copies made at a statement because slots waited for them.
+namespace makings {
+inline constexpr usize kPlacedAtWrite = 0, kPlacedAtWriteNull = 1, kCopyAtWrite = 2, kCopyLeftByDrain = 3,
+                       kCopyAtStatement = 4, kN = 5;
+// Counted when diagnostics().
+void add(usize which) noexcept;
+// The report's line (since the start).
+void line();
+}  // namespace makings
+
+// Per frame: record reads that read again for a write of the layer's under
+// way in their stripe (read_record); records of texture events written, and
+// of them those that waited for a making of their slot; ends of a linger
+// refused at the null because the slot was held, shown or made again since
+// (HostHeap::unmake_shown); slots made again whatever their record (remake),
+// and of them those kept on what they showed (HostHeap::remake).
+namespace records {
+inline constexpr usize kReadsRetried = 0, kEventWrites = 1, kEventWritesWaited = 2, kLingerRefused = 3, kRemade = 4,
+                       kRemadeKept = 5, kN = 6;
+// Counted when diagnostics().
+void add(usize which) noexcept;
+// The report's line: the counts since the last, per frame.
+void line(f64 frames);
+}  // namespace records
+
+// The report's line of placed views' shapes numbered per frame: from the
+// thread's own list, from the index, under the lock.
+void shapes_line(f64 frames);
+
 namespace detail {
 // The shader-visible heap holding `handle`, and the descriptor's index.
 struct Slot {
@@ -398,6 +467,20 @@ void reset() noexcept;
 // Tests: the record words of `view` as a table entry, keeping at most `cap`
 // entries of views without a resource (0: all).
 [[nodiscard]] Words entry_kept(const View& view, usize cap);
+
+// Diagnostics. A line of the report (descriptor, host and stage alike): to
+// the sink if one is set, else to the log at Debug under `module`.
+void diag_line(std::string_view module, std::string_view line);
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
+// decides), where the report's lines go (null: the log), and the counts back
+// to zero (the shapes numbered, the views named whole, makings, records).
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics() noexcept;
+// The counts now, without taking them.
+[[nodiscard]] std::array<u64, 3> shapes_numbered() noexcept;
+[[nodiscard]] std::array<u64, makings::kN> makings_now() noexcept;
+[[nodiscard]] std::array<u64, records::kN> records_now() noexcept;
 }  // namespace detail
 
 }  // namespace larp::gpu::descriptor

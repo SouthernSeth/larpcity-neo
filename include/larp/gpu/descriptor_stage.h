@@ -19,6 +19,14 @@
 //
 // host.rs's retire_release and reap_now, regions.rs, pieces.rs and
 // cardzones.rs are reached through StageHooks until they are ported.
+//
+// What the Rust builds only with its `diagnostics` feature (the counts of
+// placed buffer views by where their memory lies, `line`, and `ways::line`)
+// is built always and kept when `descriptor::diagnostics()`; what `line` asks
+// of shadow.rs (`extent`, a copy's kind) goes through StageHooks. Not
+// ported: the null view's reason each staged view keeps (nullviews),
+// drawstat's finds, host::shown_after_let_go and `of_ended_set` (their
+// readers, host.rs's and nullviews', are not here).
 #pragma once
 
 #include <array>
@@ -240,6 +248,8 @@ inline constexpr u32 kTogether = 256;
 void add(Way way);
 // Behind the report of the card's time: the counts since the last report.
 void report(f64 frames);
+// The diagnostics report's line: the counts since its last, per frame.
+void line(f64 frames);
 // The totals now.
 [[nodiscard]] std::array<u64, 4> totals() noexcept;
 }  // namespace ways
@@ -258,9 +268,20 @@ struct StageHooks {
   bool (*pieces_holds)(u64 at, u64 len) = nullptr;
   // cardzones::times (null: false).
   bool (*cardzones_times)() = nullptr;
+  // Diagnostics: regions::in_execute_read (null: false); shadow::extent, the
+  // title buffer registered at its address holding `at` (null: none); a host
+  // copy's window(), owned() and fed() (null: none of them).
+  bool (*regions_in_execute_read)(usize at, usize len) = nullptr;
+  std::optional<std::pair<u64, u64>> (*shadow_extent)(u64 at) = nullptr;
+  std::array<bool, 3> (*shadow_kind)(const host::Shadow& copy) = nullptr;
 };
 void set_stage_hooks(const StageHooks& hooks) noexcept;
 [[nodiscard]] const StageHooks& stage_hooks() noexcept;
+
+// The diagnostics report's lines (host::shifts_line, descriptor's
+// shapes_line and records::line first): the counts since the last, per
+// frame, and what is kept now.
+void line(f64 frames);
 
 // Fills the hooks of the modules that call into this one: DescriptorHooks'
 // stage_carry and stage_forgot, HostHooks' stage_use_region and stage_seq,
@@ -455,11 +476,11 @@ inline constexpr u32 kBytes = 0xFFFF'FD00;
 [[nodiscard]] std::optional<std::pair<u32, u32>> named(u64 key, u64 place);
 
 // The report's counts (stage.rs's N), since the start.
-inline constexpr usize kNMade = 0, kNNulls = 4, kNDirect = 5, kNRefused = 6, kNGone = 12, kNStale = 13,
-                       kNReleases = 14, kNCleared = 15, kNMetWhileMade = 16, kNLetGo = 17, kNLetGoPlaced = 18,
-                       kNCarried = 19, kNFallbackFound = 20, kNFallbackMade = 21, kNSets = 22, kNLooked = 29,
-                       kNLookedFramed = 30, kNPastFrames = 31, kNLookedPlaced = 32, kNSearched = 33, kNNamed = 34,
-                       kNNamedAgain = 35, kNNamedEnded = 36, kNNamedGone = 37, kNNamedPieces = 38,
+inline constexpr usize kNMade = 0, kNNulls = 4, kNDirect = 5, kNRefused = 6, kNGone = 12, kNStale = 13, kNReleases = 14,
+                       kNCleared = 15, kNMetWhileMade = 16, kNLetGo = 17, kNLetGoPlaced = 18, kNCarried = 19,
+                       kNFallbackFound = 20, kNFallbackMade = 21, kNSets = 22, kNPlacedClass = 23, kNCarriedClass = 26,
+                       kNLooked = 29, kNLookedFramed = 30, kNPastFrames = 31, kNLookedPlaced = 32, kNSearched = 33,
+                       kNNamed = 34, kNNamedAgain = 35, kNNamedEnded = 36, kNNamedGone = 37, kNNamedPieces = 38,
                        kNEndedViews = 39, kNEndedSets = 40, kNMetPlaced = 41, kNEnd = 42;
 [[nodiscard]] u64 counted(usize n) noexcept;
 // The order of lists now: what waits, the live lists, the last serial.

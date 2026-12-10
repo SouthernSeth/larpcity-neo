@@ -718,15 +718,32 @@ Kept::~Kept() {
 
 Shifts::Shifts(u32* card) : card_(card), held_(new std::atomic<u8>[kSlotStridesCount]()) {}
 
+namespace {
+// Diagnostics: shifts stored to a table, and those its slot held already.
+std::array<std::atomic<u64>, 2> g_shifts_set{};
+}  // namespace
+
 void write_shift(const Shifts* shifts, u32 index, u32 shift) noexcept {
   if (shifts == nullptr || index >= kSlotStridesCount) return;
   std::atomic<u8>& held = shifts->held_[index];
   // (A shift past a byte never equals what is held, and is stored.)
-  if (u32{held.load(std::memory_order_relaxed)} == shift) return;
+  const bool same = u32{held.load(std::memory_order_relaxed)} == shift;
+  if (diagnostics()) g_shifts_set[same ? 1 : 0].fetch_add(1, std::memory_order_relaxed);
+  if (same) return;
   held.store(static_cast<u8>(shift), std::memory_order_relaxed);
   // Inside the mapping; shaders read it while we write (a dword, written
   // with the slot's descriptor, which they read at the same time likewise).
   *static_cast<volatile u32*>(shifts->card_ + index) = shift;
+}
+
+void shifts_line(f64 frames) {
+  const f64 stored = static_cast<f64>(g_shifts_set[0].exchange(0, std::memory_order_relaxed)) / frames;
+  const f64 same = static_cast<f64>(g_shifts_set[1].exchange(0, std::memory_order_relaxed)) / frames;
+  descriptor::detail::diag_line(
+      "larp_gpu::descriptor::host",
+      std::format("  raw view shifts per frame: {:.0f} stored to the heap's table, {:.0f} left as the slot's shift "
+                  "was already",
+                  stored, same));
 }
 
 std::optional<u32> view_stride(const View& v) {
@@ -1733,7 +1750,10 @@ bool HostHeap::unmake_shown(u32 index, u64 handle, ID3D12Resource* texture) cons
     shows = kept_[index].resource != nullptr && kept_[index].resource == texture;
   }
   if (!shows) return false;
-  if (const auto f = hooks().texevents_linger_over; f != nullptr && !f(handle)) return false;
+  if (const auto f = hooks().texevents_linger_over; f != nullptr && !f(handle)) {
+    records::add(records::kLingerRefused);
+    return false;
+  }
   unmake(index);
   return true;
 }
@@ -1745,7 +1765,11 @@ bool HostHeap::keeps(u32 index) const {
 }
 
 void HostHeap::apart(u32 index, void (*f)(void* context), void* context) const {
-  std::lock_guard lock(made_lock(index));
+  std::unique_lock lock(made_lock(index), std::try_to_lock);
+  if (!lock.owns_lock()) {
+    records::add(records::kEventWritesWaited);
+    lock.lock();
+  }
   f(context);
 }
 
@@ -1962,7 +1986,10 @@ void HostHeap::null_raw_uav_at(u32 index) const {
   dev->CreateUnorderedAccessView(nullptr, nullptr, &desc, cpu_handle(cpu(index)));
 }
 
-void HostHeap::remake(u32 index, u64 handle, By by) const { (void)make_from(index, handle, by, true); }
+void HostHeap::remake(u32 index, u64 handle, By by) const {
+  records::add(records::kRemade);
+  (void)make_from(index, handle, by, true);
+}
 
 std::optional<View> HostHeap::mirror_by(u32 index, u64 handle, By by) const {
   return make_from(index, handle, by, false);
@@ -2061,7 +2088,10 @@ std::optional<View> HostHeap::make_from(u32 index, u64 handle, By by, bool again
       // Made again and kept: the slot shows what it was made of from this
       // record, which names another texture now; the making that ends the
       // hold makes it (kRemadeAway).
-      if (again && prev_made == key) made.store(kRemadeAway, std::memory_order_relaxed);
+      if (again && prev_made == key) {
+        made.store(kRemadeAway, std::memory_order_relaxed);
+        records::add(records::kRemadeKept);
+      }
       return v;
     }
     making = std::move(hold.making);
@@ -2093,6 +2123,7 @@ std::optional<View> HostHeap::make_from(u32 index, u64 handle, By by, bool again
   };
   std::optional<usize> waiting = for_draw ? std::nullopt : waiting_texture(*v);
   if (waiting && stated(*waiting)) {
+    makings::add(by == By::Drain ? makings::kCopyLeftByDrain : makings::kCopyAtWrite);
     if (by == By::Drain)
       stated_late(*waiting);
     else
@@ -2151,6 +2182,12 @@ std::optional<View> HostHeap::make_from(u32 index, u64 handle, By by, bool again
   } else if (kept) {
     null_kind.store(kNullKindOther, std::memory_order_relaxed);
   }
+  // A shader view the title placed at an object's memory, made at its write.
+  if (const auto* const p = std::get_if<Placed>(&*v);
+      by == By::Write && !event && p != nullptr && !p->unordered && p->resource[0] != 1) {
+    makings::add(makings::kPlacedAtWrite);
+    if (!kept) makings::add(makings::kPlacedAtWriteNull);
+  }
   set_shift(index, kept ? kept->shift : 0);
   if (!skip_keep_none) keep(index, kept ? std::move(kept->kept) : Kept{});
   return v;
@@ -2179,6 +2216,9 @@ HostSide side() noexcept {
 void install() noexcept { set_host_side(side()); }
 
 namespace detail {
+std::array<u64, 2> shifts_set() noexcept {
+  return {g_shifts_set[0].load(std::memory_order_relaxed), g_shifts_set[1].load(std::memory_order_relaxed)};
+}
 void reset() noexcept {
   {
     std::lock_guard lock(g_probe_mu);

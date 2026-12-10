@@ -163,3 +163,15 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `descriptor`'s, `descriptor/stage`'s and `descriptor/host`'s diagnostics (`gpu/descriptor.h`,
+  `gpu/descriptor_stage.h`, `gpu/descriptor_host.h`): the shapes numbered by where their number was had and
+  the views named whole (`shapes_line`, `views_kept`), `named`, the makings since the start
+  (`makings::line`, with texevents' copies at a statement) and the record counts per frame (`records::line`:
+  reads read again, event writes and those that waited, lingers refused, slots made again and kept), the raw
+  view shifts stored and left (`host::shifts_line`), the stage's placed buffer views by where their memory
+  lies, `stage::line` and `ways::line`. Built always and kept when `descriptor::diagnostics()`
+  (`LARP_DIAGNOSTICS`); `regions::in_execute_read`, `shadow::extent` and a host copy's kind go through
+  `StageHooks`. Not ported: host.rs's drawstat, nullviews, slot descriptions, pick keys, the loop report's
+  slot and device-write counts, and stage.rs's reasons, `of_ended_set` and `shown_after_let_go` (their
+  readers are not here). `refdiff_gpu_descriptor_diag` compares them with descriptor.rs and stage.rs as they
+  are, with no host heap.

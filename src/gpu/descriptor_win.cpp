@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <map>
 #include <mutex>
 #include <shared_mutex>
@@ -42,7 +43,34 @@ const DescriptorHooks& hooks() noexcept {
 // The translator's limits where no hook keeps them.
 std::atomic<u32> g_view_limit{0}, g_title_limit{0};
 
+// ---- Diagnostics' state ----
+
+constexpr std::string_view kModule = "larp_gpu::descriptor";
+constexpr auto kRelaxed = std::memory_order_relaxed;
+// -1: LARP_DIAGNOSTICS decides; 0, 1: set by the tests.
+std::atomic<int> g_forced{-1};
+std::atomic<void (*)(std::string_view)> g_sink{nullptr};
+// Shapes numbered, by where the number was had: the thread's own list, the
+// index, under the shapes' lock.
+std::array<std::atomic<u64>, 3> g_shapes_numbered{};
+// Views named whole in their records since the start: constant buffer
+// views, views of placed memory (for the memory line; the title's recording
+// threads name tens of thousands a frame, and a count all of them write is a
+// line of memory they pass between them).
+std::array<std::atomic<u64>, 2> g_named_whole{};
+std::array<std::atomic<u64>, makings::kN> g_makings{};
+std::array<std::atomic<u64>, records::kN> g_records{};
+
 }  // namespace
+
+bool diagnostics() noexcept {
+  const int forced = g_forced.load(kRelaxed);
+#if defined(LARP_DIAGNOSTICS)
+  return forced != 0;
+#else
+  return forced > 0;
+#endif
+}
 
 // ---- Heaps ----
 
@@ -563,10 +591,23 @@ constexpr usize kShapeNumbersKept = usize{1} << 9;
 // under their lock only for a shape that has none yet.
 std::optional<u32> shape_number(const Shape& shape) {
   thread_local std::vector<std::optional<std::pair<Shape, u32>>> kept;
+  const bool diag = diagnostics();
+  const auto had = [&](usize by) {
+    if (diag) g_shapes_numbered[by].fetch_add(1, kRelaxed);
+  };
   const u64 h = shape_hash(shape);
   const usize place = static_cast<usize>(h % kShapeNumbersKept);
-  if (place < kept.size() && kept[place] && kept[place]->first == shape) return kept[place]->second;
-  const auto n = shapes().number(shape, h);
+  if (place < kept.size() && kept[place] && kept[place]->first == shape) {
+    had(0);
+    return kept[place]->second;
+  }
+  std::optional<u32> n = shapes().find(shape, h);
+  if (n) {
+    had(1);
+  } else {
+    had(2);
+    n = shapes().number(shape, h);
+  }
   if (!n) return std::nullopt;
   if (kept.empty()) kept.resize(kShapeNumbersKept);
   kept[place].emplace(shape, *n);
@@ -577,13 +618,19 @@ std::optional<u32> shape_number(const Shape& shape) {
 // kind allows, else its table entry.
 Words words_for(const View& v) {
   if (const auto* const c = std::get_if<Constant>(&v)) {
-    if (const auto words = constant_words(c->address, c->size)) return *words;
+    if (const auto words = constant_words(c->address, c->size)) {
+      if (diagnostics()) g_named_whole[0].fetch_add(1, kRelaxed);
+      return *words;
+    }
   } else if (const auto* const p = std::get_if<Placed>(&v)) {
     const Shaped shaped = shape_of(p->unordered, p->resource, p->desc);
     if (mip_is_handle(shaped.address))
       if (const auto n = shape_number(shaped.shape)) return mip_words(*n, mip_to_record(shaped.address));
     if (shaped.address >> kPlacedAddressBits == 0)
-      if (const auto n = shape_number(shaped.shape)) return placed_words(*n, shaped.address);
+      if (const auto n = shape_number(shaped.shape)) {
+        if (diagnostics()) g_named_whole[1].fetch_add(1, kRelaxed);
+        return placed_words(*n, shaped.address);
+      }
   }
   Tables& t = tables();
   std::lock_guard lock(t.views_mu);
@@ -731,6 +778,7 @@ void apart_from_makings(u64 handle, F&& f) {
 void event_record(u64 handle, const View& v) {
   const Words words = words_for(v);
   const std::array<u32, 5> carried = carry(v, words[0], words[1]);
+  records::add(records::kEventWrites);
   apart_from_makings(handle, [&] {
     if (const auto f = hooks().texevents_slot_writing) f(handle, u64{words[1]} << 32 | u64{words[0]});
     write_words(handle, words[0], words[1], carried);
@@ -797,14 +845,19 @@ Writing::~Writing() {
 void read_record(u64 handle, std::span<u32> words) noexcept {
   const std::atomic<u64>& stripe = stripe_of(handle);
   u32 spins_left = kReadSpins;
+  bool again = false;
   for (;;) {
     const u64 before = stripe.load(std::memory_order_acquire);
     if (before % kStripeDone == 0) {
       read_words(handle, words);
       // The words are read before the stripe is read again.
       std::atomic_thread_fence(std::memory_order_acquire);
-      if (stripe.load(std::memory_order_relaxed) == before) return;
+      if (stripe.load(std::memory_order_relaxed) == before) {
+        if (again) records::add(records::kReadsRetried);
+        return;
+      }
     }
+    again = true;
     // A preempted lower-priority writer needs a runnable CPU to finish.
     // Yielding only to other runnable peers can keep all cores busy.
     if (spins_left > 0) {
@@ -1188,6 +1241,95 @@ Hresult create_heap(This, const HeapDesc* desc_ptr, const Iid* iid, This* out) {
   return object::hand_out(object::kDescriptorHeap, made, iid, kHeapIids, out);
 }
 
+// ---- Diagnostics ----
+
+Named named(u64 handle) {
+  const auto slot = shader_slot(handle);
+  if (!slot || samplers(*slot->heap)) return {};
+  u32 words[3];
+  read_record(handle, words);
+  if (words[0] != kViewTag) return {Named::Kind::None, words[0], std::nullopt};
+  auto v = view_at(words[1], words[2]);
+  if (!v) return {Named::Kind::Ended, 0, std::nullopt};
+  return {Named::Kind::View, 0, std::move(v)};
+}
+
+std::array<u64, 8> views_kept() {
+  constexpr u64 kShapePage = 1024;
+  const u64 numbered = shapes().size();
+  Tables& t = tables();
+  std::lock_guard lock(t.views_mu);
+  const Views& views = t.views;
+  const u64 each = sizeof(std::pair<View, u32>);
+  u64 constants = 0, placed = 0;
+  for (const auto& entry : views.list) {
+    if (std::holds_alternative<Constant>(entry.first))
+      constants += 1;
+    else if (std::holds_alternative<Placed>(entry.first))
+      placed += 1;
+  }
+  return {
+      views.list.size(),
+      views.free.size(),
+      views.list.capacity() * each + views.index.size() * each * 3 / 2 +
+          (numbered + kShapePage - 1) / kShapePage * kShapePage * sizeof(Shape)
+          // (The index: a page for each shape until all its pages are touched.)
+          + std::min<u64>(numbered * 4096, u64{kShapes} * 8),
+      constants,
+      placed,
+      numbered,
+      g_named_whole[0].load(kRelaxed),
+      g_named_whole[1].load(kRelaxed),
+  };
+}
+
+namespace makings {
+void add(usize which) noexcept {
+  if (which < kN && diagnostics()) g_makings[which].fetch_add(1, kRelaxed);
+}
+
+void line() {
+  std::array<u64, kN> v{};
+  for (usize i = 0; i < kN; ++i) v[i] = g_makings[i].load(kRelaxed);
+  detail::diag_line(
+      kModule,
+      std::format("texture views made at the title's statements since the start: {} slots made at the write of a view "
+                  "placed at an object's memory ({} of them null: the host made no view); host copies of textures the "
+                  "title fills made because the title had stated them written: {} at a view's write ({} more found "
+                  "by a slot made inside a drain and left to the next submission), {} at the statement for slots "
+                  "that waited",
+                  v[kPlacedAtWrite], v[kPlacedAtWriteNull], v[kCopyAtWrite], v[kCopyLeftByDrain], v[kCopyAtStatement]));
+}
+}  // namespace makings
+
+namespace records {
+void add(usize which) noexcept {
+  if (which < kN && diagnostics()) g_records[which].fetch_add(1, kRelaxed);
+}
+
+void line(f64 frames) {
+  std::array<f64, kN> v{};
+  for (usize i = 0; i < kN; ++i) v[i] = static_cast<f64>(g_records[i].exchange(0, kRelaxed)) / frames;
+  detail::diag_line(
+      kModule,
+      std::format("  view records per frame: {:.2f} reads read again for a write under way; {:.1f} written by "
+                  "texture events, {:.2f} of them after a making of their slot; {:.2f} ends of a linger refused at "
+                  "the null (the slot held, shown or made again since); {:.1f} slots made again whatever their record, "
+                  "{:.2f} of them kept on what they showed",
+                  v[kReadsRetried], v[kEventWrites], v[kEventWritesWaited], v[kLingerRefused], v[kRemade],
+                  v[kRemadeKept]));
+}
+}  // namespace records
+
+void shapes_line(f64 frames) {
+  std::array<f64, 3> v{};
+  for (usize i = 0; i < 3; ++i) v[i] = static_cast<f64>(g_shapes_numbered[i].exchange(0, kRelaxed)) / frames;
+  detail::diag_line(kModule,
+                    std::format("  placed views' shapes numbered per frame: {:.0f} from the thread's own list, "
+                                "{:.0f} from the index, {:.1f} under the views' lock",
+                                v[0], v[1], v[2]));
+}
+
 // ---- Hooks ----
 
 void set_host_side(const HostSide& s) noexcept { g_side.store(new HostSide(s), std::memory_order_release); }
@@ -1267,6 +1409,42 @@ void reset() noexcept {
   std::lock_guard lock(t.ended_mu);
   t.ended.clear();
   g_ended_count.store(0, std::memory_order_seq_cst);
+}
+
+void diag_line(std::string_view module, std::string_view line) {
+  if (const auto sink = g_sink.load(kRelaxed))
+    sink(line);
+  else
+    log_text(Level::Debug, module, line);
+}
+
+void set_diagnostics(std::optional<bool> on) noexcept { g_forced.store(on ? (*on ? 1 : 0) : -1, kRelaxed); }
+
+void set_line_sink(void (*sink)(std::string_view line)) noexcept { g_sink.store(sink, kRelaxed); }
+
+void reset_diagnostics() noexcept {
+  for (auto& c : g_shapes_numbered) c.store(0, kRelaxed);
+  for (auto& c : g_named_whole) c.store(0, kRelaxed);
+  for (auto& c : g_makings) c.store(0, kRelaxed);
+  for (auto& c : g_records) c.store(0, kRelaxed);
+}
+
+std::array<u64, 3> shapes_numbered() noexcept {
+  std::array<u64, 3> out{};
+  for (usize i = 0; i < out.size(); ++i) out[i] = g_shapes_numbered[i].load(kRelaxed);
+  return out;
+}
+
+std::array<u64, makings::kN> makings_now() noexcept {
+  std::array<u64, makings::kN> out{};
+  for (usize i = 0; i < out.size(); ++i) out[i] = g_makings[i].load(kRelaxed);
+  return out;
+}
+
+std::array<u64, records::kN> records_now() noexcept {
+  std::array<u64, records::kN> out{};
+  for (usize i = 0; i < out.size(); ++i) out[i] = g_records[i].load(kRelaxed);
+  return out;
 }
 }  // namespace detail
 

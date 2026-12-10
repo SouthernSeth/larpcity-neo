@@ -596,6 +596,7 @@ if(LARP_TESTS)
     tests/unit/gpu/descriptor_record_test.cpp
     tests/unit/gpu/descriptor_test.cpp
     tests/unit/gpu/descriptor_host_test.cpp
+    tests/unit/gpu/descriptor_diag_test.cpp
     tests/unit/shader/gfx10_test.cpp
     tests/unit/shader/dxbc_test.cpp
     tests/unit/shader/native_test.cpp
@@ -1572,6 +1573,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_state COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-state -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_state_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_state_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # descriptor.rs's, descriptor/stage.rs's and descriptor/host.rs's diagnostics with no host heap: the shapes
+  # numbered, the views named whole, `named`, `views_kept`, the makings, records, shifts and stage lines
+  # (tools/refdiff_gpu_descriptor_diag.cpp; refdiff-rs runs descriptor.rs and stage.rs as they are).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_descriptor_diag.cpp)
+  add_test(NAME refdiff_gpu_descriptor_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-descriptor-diag -DARGS=1500
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_descriptor_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_descriptor_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)
