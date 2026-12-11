@@ -135,6 +135,9 @@ int gpu_fillclose_run(int argc, char** argv) {
   const u64 n = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 30000;
   const fc::FillcloseCalls saved = fc::fillclose_calls();
   fc::set_fillclose_calls(stand_ins());
+  // The Rust's lines are of a build without its diagnostics feature (a LARP_DIAGNOSTICS build's are
+  // gpu-queues-fillclose-diag's).
+  fc::detail::set_diagnostics(false);
   g_mix = Mix{0xf111'c105};
   std::array<fc::AtClose, 3> lists;
   for (u64 c = 0; c < n; ++c) {
@@ -142,6 +145,7 @@ int gpu_fillclose_run(int argc, char** argv) {
     one_case(lists);
     std::printf("%llu:%s\n", static_cast<unsigned long long>(c), g_said.c_str());
   }
+  fc::detail::set_diagnostics(std::nullopt);
   fc::set_fillclose_calls(saved);
   return 0;
 }

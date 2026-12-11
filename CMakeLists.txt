@@ -663,7 +663,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/safecopy_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/texture_alias_test.cpp)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/fillclose_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/fillclose_test.cpp tests/unit/gpu/fillclose_diag_test.cpp tests/unit/gpu/queues_diag_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/formatviews_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_apply_test.cpp)
@@ -1385,6 +1385,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_fillclose COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-fillclose -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_fillclose_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_fillclose_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # queues.rs's and fillclose.rs's diagnostics: the counts, the check of the fills done at a close and the report's
+  # lines (tools/refdiff_gpu_queues_fillclose_diag.cpp; refdiff-rs runs queues.rs and fillclose.rs as they are).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_queues_fillclose_diag.cpp)
+  add_test(NAME refdiff_gpu_queues_fillclose_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-queues-fillclose-diag -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_queues_fillclose_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_queues_fillclose_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # texture.rs's alias (tools/refdiff_gpu_texture_alias.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_texture_alias.cpp)

@@ -163,3 +163,14 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `queues`' and `fillclose`'s diagnostics (`gpu/queues.h`, `gpu/fillclose.h`): the host queues'
+  counts (submissions prepared and sent, waits for the other queue by reason, untold textures and
+  sends, settles, repeats, unordered pairs, the title's bottom-of-pipe writes, groups, met waits) and
+  their two report lines (`queues::line`); the fills of table constant views counted at the close and
+  at the submission, each fill done at a close kept and checked against its source at the
+  submission (`AtClose::check`, run by `install()`'s `at_close_run(false)`), and their line
+  (`fillclose::line`). Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); what the
+  fills ask of `safecopy`'s and `regions`' diagnostics (`count_step`, `Step::how`, `base_of`,
+  `describe`) goes through `FillcloseCalls` (null: not there). The two lines are host's per-second
+  line's (`MeterCalls::queues_line`, `fillclose_line`). `refdiff_gpu_queues_fillclose_diag` compares
+  them with queues.rs and fillclose.rs as they are.

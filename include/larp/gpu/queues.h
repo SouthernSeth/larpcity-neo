@@ -2,8 +2,11 @@
 // kGraphics, those of its four compute queues on kCompute (one host queue for the four), in the order they are
 // submitted; LARP_ONE_QUEUE=1 runs them all on kGraphics. The places of the reasons a queue waits for the other
 // (kWhy*), of the layer's sends behind the compute flights (kSend*) and of the title's bottom-of-pipe writes (kWrite*).
-// The counts queues.rs keeps of these and its report line are diagnostics only (compiled out of release builds):
-// the functions that count are here, doing nothing, for the callers.
+// The counts queues.rs keeps of these and its report line, built by the Rust only with its `diagnostics` feature, are
+// built always and kept when diagnostics() (LARP_DIAGNOSTICS builds, or as the tests set it); off, the functions that
+// count keep nothing and line() says nothing. line() is host.rs's per-second line's (MeterCalls::queues_line). Of the
+// callers, host_land's settle (settled), host_touch's order (unordered) and host_relay's sends (untold_send) call
+// already; the rest are host.rs's submission's and list.rs's, counted once those call.
 #pragma once
 
 #include <array>
@@ -64,17 +67,48 @@ inline constexpr usize kWriteEnded = 5;
 inline constexpr usize kWriteJoined = 6;
 inline constexpr usize kWriteNoList = 7;
 
-// queues.rs's counts (diagnostics builds only): nothing in a release build.
-inline void repeated(usize, bool, bool) noexcept {}
-inline void submitted(usize) noexcept {}
-inline void sent(usize, bool) noexcept {}
-inline void waited(usize, usize) noexcept {}
-inline void untold_textures(usize, std::array<u32, 2>, bool) noexcept {}
-inline void untold_send(usize) noexcept {}
-inline void settled() noexcept {}
-inline void unordered(usize, std::array<u64, 3>) noexcept {}
-inline void write(usize) noexcept {}
-inline void marked(usize) noexcept {}
-inline void met_at(bool) noexcept {}
+// ---- Diagnostics: kept only when diagnostics(), since the last line() ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+
+// A title list is submitted to host queue `queue` again with no reset since; whether it holds a wait for earlier
+// work, and whether its first submission did other work.
+void repeated(usize queue, bool syncs, bool worked) noexcept;
+// A submission is prepared for host queue `queue`.
+void submitted(usize queue) noexcept;
+// A submission's lists went to host queue `queue`; `beside`: the other queue had work the card may still run that
+// this one was not told to wait for.
+void sent(usize queue, bool beside) noexcept;
+// Host queue `queue` was told to wait for the other, for `why` (a kWhy place).
+void waited(usize queue, usize why) noexcept;
+// The textures host's `untold` and `bracketed` found for a submission to host queue `queue`; `waited`: the queue
+// was told to wait for kWhyUntold by them.
+void untold_textures(usize queue, std::array<u32, 2> found, bool waited) noexcept;
+// The graphics queue was told to wait for kWhyUntold by a send of the layer's of `kind` (a kSend place).
+void untold_send(usize kind) noexcept;
+// A settle waited while compute flights were in the air.
+void settled() noexcept;
+// Pairs of a submission to host queue `queue` and flights of the other queue that the title's waits leave
+// unordered: one writing a texture the other touches, one writing a range of a host copy the other touches, both
+// naming a copy of memory the GPU owns or a buffer object.
+void unordered(usize queue, std::array<u64, 3> pairs) noexcept;
+// A bottom-of-pipe write of the title's, or what became of one (a kWrite place).
+void write(usize what) noexcept;
+// A submission to host queue `queue` was sent in one more group.
+void marked(usize queue) noexcept;
+// A wait for a memory value was met by the write of a flight in the air; `early`: from a mark before the flight's
+// end.
+void met_at(bool early) noexcept;
+// The report's lines (the bottom-of-pipe writes', then the host queues'), per frame; the counts start again.
+void line(f64 frames);
+
+namespace detail {
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS decides), where the lines go (null: the log
+// at debug level, as the Rust's tracing::debug!), and the counts back to nothing.
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(std::string_view line)) noexcept;
+void reset_diagnostics() noexcept;
+}  // namespace detail
 
 }  // namespace larp::gpu::queues

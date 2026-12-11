@@ -14,13 +14,26 @@
 // at_close_run and HostListCalls::deferred_at_close from it.
 //
 // Differences from the Rust: what it asks outside (regions::in_execute_read, safecopy::step's scope,
-// host::copy_mapped) are `FillcloseCalls` entries; the diagnostics (COUNTS, the check's kept bytes, check(), line())
-// and the profiler zone are not here (no-ops in the release build).
+// host::copy_mapped) are `FillcloseCalls` entries; the profiler zone is not here (a no-op in the release build).
+//
+// What the Rust builds only with its `diagnostics` feature (COUNTS, the check's kept bytes, check(), line()) is built
+// always and kept when diagnostics() (LARP_DIAGNOSTICS builds, or as the tests set it): the fills counted at the
+// close and at the submission, each fill done at a close kept and checked at the list's submission against its
+// source then (install()'s at_close_run(false), where host.rs's run_deferred checks), and the report's line, per
+// frame (host.rs's per-second line's, MeterCalls::fillclose_line). What they ask of modules main lacks
+// (safecopy::count_step and Step::how, regions::base_of and describe) are FillcloseCalls entries, null meaning "not
+// there".
 #pragma once
 
+#include <array>
+#include <atomic>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "larp/core/base.h"
+#include "larp/core/log.h"
 #include "larp/gpu/list.h"
 
 namespace larp::gpu::fillclose {
@@ -40,6 +53,16 @@ struct FillcloseCalls {
   void (*stepped)(void (*body)(void*), void* context) = nullptr;
   // host::copy_mapped.
   void (*copy_mapped)(u8* dst, const u8* src, usize len, bool title_dst) = nullptr;
+
+  // ---- Diagnostics: asked only when diagnostics(); null is "not there". ----
+  // The live safecopy::step's how (Step::how), asked inside `stepped`'s body; null: 0.
+  u8 (*step_how)() = nullptr;
+  // safecopy::count_step: a step of `from` of `len` bytes that went `how`; null: not counted (nor `how` asked).
+  void (*count_step)(list::StepFrom from, u8 how, usize len) = nullptr;
+  // regions::base_of (null: 0) and regions::describe (null: "memory in no reservation", what the Rust's says where it
+  // knows no reservation), for the check's warning.
+  usize (*base_of)(usize address) = nullptr;
+  std::string (*describe)(usize base) = nullptr;
 };
 [[nodiscard]] const FillcloseCalls& fillclose_calls() noexcept;
 // Sets the table: the entries given over the real ones (an unset entry: the real one).
@@ -64,13 +87,61 @@ class AtClose {
   void reuse();
   // The fills held, in their order (tests, refdiff).
   [[nodiscard]] const std::vector<Fill>& fills() const noexcept { return fills_; }
+  // Diagnostics, at the list's submission: each fill's bytes, kept at the close, against its source now, which the
+  // fill at submission would copy; a fill that differs is counted and warned of (the first 16 of the run).
+  void check();
 
  private:
+  // A fill done at a close (diagnostics): its source, bytes, and offset in kept_.
+  struct Copied {
+    usize src = 0;
+    usize len = 0;
+    usize offset = 0;
+  };
   std::vector<Fill> fills_;
+  std::vector<u8> kept_;
+  std::vector<Copied> copied_;
 };
 
 // Fills BatchCalls at_close_empty/at_close_run and HostListCalls::deferred_at_close (the Deferred's at_close, with
 // the list's deferred_mu held); every other entry of those tables is kept.
 void install() noexcept;
+
+// ---- Diagnostics ----
+
+// Whether they are kept.
+[[nodiscard]] bool diagnostics() noexcept;
+
+// The places of the counts (COUNTS, fillclose.rs's `at`): fills done at a close and their bytes, their microseconds
+// summed over threads, the closes that did any; fills left to the submission with the source outside the transient
+// pool, fills left and their bytes; fills held for a close that the submission did (no close came); the check's fills
+// compared, different and their bytes that differ.
+namespace at {
+inline constexpr usize kDone = 0;
+inline constexpr usize kDoneBytes = 1;
+inline constexpr usize kDoneUs = 2;
+inline constexpr usize kCloses = 3;
+inline constexpr usize kLeftElsewhere = 4;
+inline constexpr usize kLeft = 5;
+inline constexpr usize kLeftBytes = 6;
+inline constexpr usize kUnclosed = 7;
+inline constexpr usize kCompared = 8;
+inline constexpr usize kDifferent = 9;
+inline constexpr usize kDifferentBytes = 10;
+inline constexpr usize kCounts = 11;
+}  // namespace at
+
+// The report's line, per frame; nothing where no fill was done or left. The counts start again.
+void line(f64 frames);
+
+namespace detail {
+// Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS decides), where the lines go (null: the log,
+// the check's warnings at warn level and the line at debug level, as the Rust's tracing), the counts (COUNTS), and
+// the counts and the check's warnings said back to nothing.
+void set_diagnostics(std::optional<bool> on) noexcept;
+void set_line_sink(void (*sink)(Level level, std::string_view line)) noexcept;
+[[nodiscard]] std::array<std::atomic<u64>, at::kCounts>& counts() noexcept;
+void reset_diagnostics() noexcept;
+}  // namespace detail
 
 }  // namespace larp::gpu::fillclose
