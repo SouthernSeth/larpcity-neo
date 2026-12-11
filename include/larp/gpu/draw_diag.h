@@ -19,9 +19,9 @@
 // Here they are built always and kept when `diagnostics()`: in
 // LARP_DIAGNOSTICS builds, or as the tests set it. Their callers check it.
 // What they ask of modules not ported yet (capture, passrec, barriers'
-// counts, indirect's EXEMPT_ASKED) and of draw.rs's own parts not ported yet
-// (State::bytes_of) goes through DrawHooks' diagnostics entries, null meaning
-// not there.
+// counts, indirect's EXEMPT_ASKED, shadow's extent) and of draw.rs's own
+// parts not ported yet (State::bytes_of) goes through DrawHooks' diagnostics
+// entries, null meaning not there.
 //
 // The helpers run as templates over what they ask (`A`) and the state
 // (`St`), so the refdiff runs the same code with stand-ins; draw_diag_win.cpp
@@ -29,13 +29,20 @@
 // for draw_indirect.h now and for the draws' and dispatches' diagnostics
 // later.
 //
+// - trace, reads and describe: the first draws' lines (what they bind and
+//   read), logged at Debug and kept for the frame (FRAME, take_frame), and
+//   `dropped`, the last of them marked as not run (here mark_dropped_by);
+// - list_dropped_roots: after a dispatch dropped for want of a host
+//   pipeline, its group counts and compute roots, for the frame's listing.
+//
 // Not here: draw.rs's report that calls split_report (window_report, with
-// the quad and upload-view lines) and `trace`, the first draws' lines.
+// the quad and upload-view lines).
 #pragma once
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <format>
 #include <functional>
@@ -360,6 +367,201 @@ void draw_bytes_by(A& a, const St& st, const HostList* list, std::optional<BV> a
   }
 }
 
+// ---- trace, reads, describe; dropped; list_dropped_roots ----
+
+// A host texture's description as trace and describe print it: D3D12's
+// Width, Height, Format and Flags.
+struct TextureDesc {
+  u64 width = 0;
+  u32 height = 0;
+  i32 format = 0;
+  i32 flags = 0;
+};
+
+namespace detail {
+// Rust's `{:?}` of a str: quoted, with str::escape_debug for ASCII (`\0`,
+// `\t`, `\r`, `\n`, `\"`, `\\`, other control characters as `\u{..}`; `'` as
+// it is); other UTF-8 passes as it is (the Rust escapes what of it is not
+// printable).
+[[nodiscard]] std::string debug_str(std::string_view text);
+// `{:?}` of a list of strings: `["a", "b"]`.
+[[nodiscard]] std::string debug_strs(std::span<const std::string> items);
+// `{:?}` of larp_shader's RootType and ResourceType: the variant's name, or
+// Other(n) for the values not named.
+[[nodiscard]] std::string debug_root(shader::RootType root);
+[[nodiscard]] std::string debug_kind(shader::ResourceType kind);
+// trace's line at Debug (the line sink's, as split_report's).
+void debug_line(std::string_view line);
+// trace's TRACED: the draws traced outside a listed frame (64 are logged).
+[[nodiscard]] std::atomic<u64>& traced() noexcept;
+// FRAME: a traced draw's line kept for the frame (the first 256), and the
+// last one marked " DROPPED".
+void frame_push(std::string line);
+void frame_mark_dropped();
+}  // namespace detail
+
+// draw.rs's take_frame: the draws traced since the last call (queue.rs logs
+// them when a frame comes out black).
+[[nodiscard]] std::vector<std::string> take_frame();
+
+// draw.rs's describe: a view in a few words. `a`: host_made, resource_desc,
+// buffer_range, committed, read_into, debug_f32.
+template <class A>
+[[nodiscard]] std::string describe_by(A& a, const std::optional<descriptor::View>& view) {
+  const auto texture = [&](usize r) -> std::optional<std::string> {
+    const auto t = a.host_made(r);
+    if (!t) return std::nullopt;
+    const TextureDesc d = a.resource_desc(*t);
+    return std::format("{}x{} f{} flags {:#x} of {:#x}", d.width, d.height, d.format, static_cast<u32>(d.flags), r);
+  };
+  const auto range = [&](const descriptor::View& v) {
+    const std::optional<std::pair<u64, u64>> b = a.buffer_range(v);
+    return b ? std::format("Some(({}, {}))", b->first, b->second) : std::string("None");
+  };
+  const auto words = [](std::string_view name, std::span<const u32> w) {
+    std::string out = std::format("{}([", name);
+    for (usize i = 0; i < w.size(); ++i) out += std::format("{}{}", i > 0 ? ", " : "", w[i]);
+    return out + "])";
+  };
+  if (!view) return "no view";
+  const descriptor::View& v = *view;
+  std::string out;
+  if (const auto* s = std::get_if<descriptor::Shader>(&v)) {
+    // A ray-tracing structure (dimension 11): its location.
+    if (s->resource == 0 && s->desc && (*s->desc)[1] == 11) {
+      return std::format("structure at {:#x}", u64{(*s->desc)[4]} | u64{(*s->desc)[5]} << 32);
+    }
+    if (auto t = texture(s->resource)) return std::move(*t);
+    return "buffer " + range(v);
+  }
+  if (const auto* u = std::get_if<descriptor::Unordered>(&v)) {
+    if (auto t = texture(u->resource)) return "uav texture " + *t;
+    return std::format("uav resource {:#x} buffer {}", u->resource, range(v));
+  }
+  if (const auto* p = std::get_if<descriptor::Placed>(&v)) {
+    const auto& r = p->resource;
+    return std::format("placed uav={} dim {} {}x{} f{} layout {:#x} at {:#x}", p->unordered, r[0],
+                       u64{r[4]} | u64{r[5]} << 32, r[6], r[8], r[11], u64{p->desc[10]} | u64{p->desc[11]} << 32);
+  }
+  if (const auto* c = std::get_if<descriptor::Constant>(&v)) {
+    // The first four values, as a colour rectangle's constants are (read
+    // through the kernel, not in place).
+    if (c->size >= 16 && a.committed(c->address, 16)) {
+      std::array<u8, 16> bytes{};
+      (void)a.read_into(c->address, std::span<u8>(bytes));
+      out = std::format("Constant({:#x}, {}) [", c->address, c->size);
+      for (usize i = 0; i < 4; ++i) {
+        u32 w = 0;
+        for (usize k = 0; k < 4; ++k) w |= u32{bytes[4 * i + k]} << (8 * k);
+        out += std::format("{}{}", i > 0 ? ", " : "", a.debug_f32(std::bit_cast<f32>(w)));
+      }
+      return out + "]";
+    }
+    out = std::format("Constant({}, {})", c->address, c->size);
+  } else if (const auto* sm = std::get_if<descriptor::Sampler>(&v)) {
+    out = words("Sampler", sm->desc);
+  } else if (const auto* cs = std::get_if<descriptor::ConsoleSampler>(&v)) {
+    out = words("ConsoleSampler", cs->desc);
+  }
+  // `{:?}`, its first 60 characters.
+  if (out.size() > 60) out.resize(60);
+  return out;
+}
+
+// State::reads: what a draw's shaders read, one line per used resource.
+// `a`: host_pipeline, view (and describe_by's asks). `st`: pipeline,
+// roots_ref.
+template <class A, class St>
+[[nodiscard]] std::vector<std::string> reads_by(A& a, const St& st, bool compute) {
+  const auto* p = a.host_pipeline(st.pipeline);
+  if (p == nullptr) return {"no host pipeline"};
+  std::vector<std::string> out;
+  for (const auto& stage : p->stages) {
+    const auto& t = stage.translated();
+    for (const auto& u : t.used) {
+      const auto& roots = st.roots_ref(compute);
+      const RootTable* table = nullptr;
+      if (u.root == shader::RootType::Table && u.slot < roots.size()) table = std::get_if<RootTable>(&roots[u.slot]);
+      std::string what;
+      if (table != nullptr) {
+        what = describe_by(a, a.view(table->handle + u64{u.table_offset_dwords} * 4));
+      } else {
+        what = detail::debug_root(u.root);
+      }
+      out.push_back(std::format("{} {} s{}+{}: {}", stage.shader->hash, detail::debug_kind(u.kind), u.slot,
+                                u.table_offset_dwords, what));
+    }
+  }
+  return out;
+}
+
+// State::trace: with Debug logging, the draw's line (its kind, count and
+// first, topology, pipeline, targets, first vertex buffer and reads):
+// logged for the first 64 draws and every draw of a listed frame, and kept
+// for the frame. `a`: debug_enabled, listed, presented, host_made,
+// resource_desc (and reads_by's asks). `st`: targets, vertex, topology,
+// pipeline (and reads_by's).
+template <class A, class St>
+void trace_by(A& a, const St& st, std::string_view kind, u32 count, u32 first) {
+  if (!a.debug_enabled()) return;
+  const bool listed = a.listed(a.presented() + 1);
+  const bool logged = listed || detail::traced().fetch_add(1, std::memory_order_relaxed) < 64;
+  std::vector<std::string> targets;
+  for (const usize target : st.targets) {
+    const auto t = a.host_made(target);
+    if (!t) continue;
+    const TextureDesc d = a.resource_desc(*t);
+    targets.push_back(std::format("{}x{} f{}", d.width, d.height, d.format));
+  }
+  const auto& v = st.vertex[0];
+  const std::vector<std::string> reads = reads_by(a, st, false);
+  std::string line = std::format("{} {} from {} topology {} pipeline {:#x} targets {} vb {:#x}+{} stride {} reads {}",
+                                 kind, count, first, st.topology, st.pipeline, detail::debug_strs(targets), v.address,
+                                 v.size, v.stride, detail::debug_strs(reads));
+  if (logged) detail::debug_line("draw " + line);
+  detail::frame_push(std::move(line));
+}
+
+// draw.rs's dropped: the last traced draw marked as not run on the host,
+// the drop counted (pipeline.rs's note_drop). `a`: note_drop.
+template <class A>
+void mark_dropped_by(A& a, usize pipeline) {
+  a.note_drop(pipeline);
+  detail::frame_mark_dropped();
+}
+
+// State::list_dropped_roots: for the frame's listing, after a dropped
+// dispatch's line, its group counts and the compute roots it was recorded
+// with (constants as hex words, the first 48; views with the title buffer
+// they point into). `a`: capture_op, shadow_extent. `st`: roots_ref.
+template <class A, class St>
+void list_dropped_roots_by(A& a, const St& st, std::array<u32, 3> groups) {
+  a.capture_op(0, [&] {
+    const auto [x, y, z] = groups;
+    std::string text = std::format("  its roots ({}x{}x{}):", x, y, z);
+    const auto& roots = st.roots_ref(true);
+    for (usize slot = 0; slot < roots.size(); ++slot) {
+      if (const auto* t = std::get_if<RootTable>(&roots[slot])) {
+        text += std::format(" {}=table {:#x}", slot, t->handle);
+      } else if (const auto* c = std::get_if<RootConstants>(&roots[slot])) {
+        text += std::format(" {}=constants [", slot);
+        const usize n = std::min<usize>(c->words.size(), 48);
+        for (usize i = 0; i < n; ++i) text += std::format("{}{:x}", i > 0 ? ", " : "", c->words[i]);
+        text += "]";
+      } else if (const auto* v = std::get_if<RootView>(&roots[slot])) {
+        text += std::format(" {}=view {:#x}", slot, v->address);
+        if (v->size != 0) text += std::format(" of {} bytes", v->size);
+        if (const std::optional<std::pair<u64, u64>> in = a.shadow_extent(v->address)) {
+          text += std::format(" in buffer {:#x}+{:#x}", in->first, in->second);
+        } else {
+          text += " in no buffer";
+        }
+      }
+    }
+    return text;
+  });
+}
+
 // ---- With the layer's modules (draw_diag_win.cpp) ----
 // Each does nothing (none: returns none) without diagnostics().
 
@@ -372,5 +574,8 @@ void passrec_after(const HostList* list, PassToken token);
 void note_views(State& state, const HostList* list, bool compute,
                 std::optional<std::optional<std::pair<u64, u64>>> indirect);
 void draw_bytes(const State& state, const HostList* list, std::optional<ByteView> arguments);
+void trace(const State& state, std::string_view kind, u32 count, u32 first);
+void mark_dropped(usize pipeline);
+void list_dropped_roots(const State& state, std::array<u32, 3> groups);
 
 }  // namespace larp::gpu::draw

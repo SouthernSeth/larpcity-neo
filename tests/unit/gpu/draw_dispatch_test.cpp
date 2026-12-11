@@ -40,7 +40,7 @@ struct St {
   bool prepare_for(const dr::HostList*, bool, bool) const { return ready; }
 };
 
-struct Fake {
+struct Fake : dr::DrawDiagNone {
   Pipe pipe;
   bool has_pipe = true;
   bool skipped = false;
@@ -86,6 +86,8 @@ struct Fake {
 }  // namespace
 
 TEST(draw_dispatch_in_parts_over_part_groups) {
+  // (Without diagnostics: the program is noted by note_program.)
+  dr::detail::set_diagnostics(false);
   Fake a;
   St st;
   a.base = std::pair<u32, u32>{3, 1};
@@ -103,6 +105,7 @@ TEST(draw_dispatch_in_parts_over_part_groups) {
   dr::dispatch_by(a, st, nullptr, 150'000, 2, 1, true);
   REQUIRE(a.dispatches.size() == 4);
   CK((a.dispatches[3] == std::tuple<u32, u32, u32>{150'000 / 64, 2, 1}));
+  dr::detail::set_diagnostics(std::nullopt);
 }
 
 TEST(draw_dispatch_dropped_and_counted) {
@@ -123,6 +126,8 @@ TEST(draw_dispatch_dropped_and_counted) {
 }
 
 TEST(draw_dispatch_mesh_cut_and_dropped) {
+  // (Without diagnostics: the program is noted by note_program.)
+  dr::detail::set_diagnostics(false);
   Fake a;
   St st;
   dr::dispatch_mesh_by(a, st, nullptr, 70'000);
@@ -138,4 +143,5 @@ TEST(draw_dispatch_mesh_cut_and_dropped) {
   st.masked = true;
   dr::dispatch_mesh_by(a, st, nullptr, 5);
   CK(a.dropped_ == 1 && a.counted.size() == 2);
+  dr::detail::set_diagnostics(std::nullopt);
 }

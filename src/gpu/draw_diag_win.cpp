@@ -1,7 +1,12 @@
 // draw.rs's shared diagnostics (gpu/draw_diag.h) with the layer's modules:
 // the pipeline's host pipeline, descriptor's views and buffer ranges,
-// resource's buffers and host textures, and DrawHooks for capture, passrec,
-// barriers' counts and State::bytes_of.
+// resource's buffers and host textures, texture's committed, capture's
+// listed, queue's presented, the log's level, and DrawHooks for capture,
+// passrec, barriers' counts, pipeline's drops, shadow's extent, host.rs's
+// read_into and State::bytes_of.
+#include <d3d12.h>
+
+#include <array>
 #include <functional>
 #include <optional>
 #include <span>
@@ -9,10 +14,15 @@
 #include <utility>
 #include <vector>
 
+#include "larp/core/log.h"
+#include "larp/gpu/capture.h"
 #include "larp/gpu/descriptor_host.h"
 #include "larp/gpu/draw_diag.h"
 #include "larp/gpu/pipeline.h"
+#include "larp/gpu/pipeline_state.h"
+#include "larp/gpu/queue.h"
 #include "larp/gpu/resource.h"
+#include "larp/gpu/texture.h"
 
 namespace larp::gpu::draw {
 
@@ -82,6 +92,32 @@ struct DiagReal {
     if (h.capture_draw_bytes != nullptr)
       h.capture_draw_bytes(list, op, std::move(hash), std::move(notes), std::move(views));
   }
+  // trace's and describe's.
+  static bool debug_enabled() { return log_cap() >= Level::Debug; }
+  static bool listed(u64 n) { return capture::listed(n); }
+  static u64 presented() { return queue::presented(); }
+  static TextureDesc resource_desc(ID3D12Resource* texture) {
+    const D3D12_RESOURCE_DESC d = texture->GetDesc();
+    return TextureDesc{d.Width, d.Height, static_cast<i32>(d.Format), static_cast<i32>(d.Flags)};
+  }
+  static bool committed(u64 address, usize len) {
+    return texture::committed(reinterpret_cast<const u8*>(address), len);
+  }
+  bool read_into(u64 from, std::span<u8> into) const {
+    return h.host_read_into != nullptr && h.host_read_into(from, into);
+  }
+  static std::string debug_f32(f32 v) { return pipeline::detail::debug_f32(v); }
+  // dropped's and list_dropped_roots'.
+  void note_drop(usize p) const {
+    if (h.pipeline_note_drop != nullptr) h.pipeline_note_drop(as_this(p));
+  }
+  template <class F>
+  void capture_op(usize list, F&& what) const {
+    if (h.capture_op != nullptr) h.capture_op(list, std::function<std::string()>(std::forward<F>(what)));
+  }
+  std::optional<std::pair<u64, u64>> shadow_extent(u64 address) const {
+    return h.shadow_extent != nullptr ? h.shadow_extent(address) : std::nullopt;
+  }
 };
 
 }  // namespace
@@ -121,6 +157,24 @@ void draw_bytes(const State& state, const HostList* list, std::optional<ByteView
   if (!diagnostics()) return;
   DiagReal a;
   draw_bytes_by(a, state, list, std::move(arguments));
+}
+
+void trace(const State& state, std::string_view kind, u32 count, u32 first) {
+  if (!diagnostics()) return;
+  DiagReal a;
+  trace_by(a, state, kind, count, first);
+}
+
+void mark_dropped(usize pipeline) {
+  if (!diagnostics()) return;
+  DiagReal a;
+  mark_dropped_by(a, pipeline);
+}
+
+void list_dropped_roots(const State& state, std::array<u32, 3> groups) {
+  if (!diagnostics()) return;
+  DiagReal a;
+  list_dropped_roots_by(a, state, groups);
 }
 
 }  // namespace larp::gpu::draw

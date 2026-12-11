@@ -1,6 +1,6 @@
 // draw.rs's diagnostics' switch, lines, CELLS_READ, the counts of note_based
-// and split_report, Views' reuse and record_check's tag (see
-// gpu/draw_diag.h).
+// and split_report, Views' reuse, record_check's tag, and trace's `{:?}`
+// texts, TRACED and FRAME (see gpu/draw_diag.h).
 #include "larp/gpu/draw_diag.h"
 
 #include <algorithm>
@@ -9,7 +9,9 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -39,6 +41,10 @@ void emit(std::string_view line) {
 std::array<std::atomic<u64>, 4> g_based{};
 std::mutex g_split_lock;
 std::map<std::string, u64> g_split_by;
+
+// FRAME: the draws traced since the last take_frame.
+std::mutex g_frame_lock;
+std::vector<std::string> g_frame;
 
 }  // namespace
 
@@ -102,7 +108,106 @@ std::optional<u32> hash_tag(std::string_view hash) noexcept {
   return value;
 }
 
+std::string debug_str(std::string_view text) {
+  std::string out = "\"";
+  for (const char c : text) {
+    const u8 b = static_cast<u8>(c);
+    switch (c) {
+      case '\0':
+        out += "\\0";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '"':
+        out += "\\\"";
+        break;
+      case '\\':
+        out += "\\\\";
+        break;
+      default:
+        if (b < 0x20 || b == 0x7f) {
+          out += std::format("\\u{{{:x}}}", b);
+        } else {
+          out += c;
+        }
+    }
+  }
+  out += '"';
+  return out;
+}
+
+std::string debug_strs(std::span<const std::string> items) {
+  std::string out = "[";
+  for (usize i = 0; i < items.size(); ++i) {
+    if (i > 0) out += ", ";
+    out += debug_str(items[i]);
+  }
+  out += ']';
+  return out;
+}
+
+std::string debug_root(shader::RootType root) {
+  switch (root) {
+    case shader::RootType::Constants:
+      return "Constants";
+    case shader::RootType::Descriptor:
+      return "Descriptor";
+    case shader::RootType::Table:
+      return "Table";
+    case shader::RootType::ImmediateSampler:
+      return "ImmediateSampler";
+    case shader::RootType::ResourceHeap:
+      return "ResourceHeap";
+    case shader::RootType::SamplerHeap:
+      return "SamplerHeap";
+  }
+  return std::format("Other({})", static_cast<u32>(root));
+}
+
+std::string debug_kind(shader::ResourceType kind) {
+  switch (kind) {
+    case shader::ResourceType::Srv:
+      return "Srv";
+    case shader::ResourceType::Sampler:
+      return "Sampler";
+    case shader::ResourceType::Cbv:
+      return "Cbv";
+    case shader::ResourceType::Uav:
+      return "Uav";
+  }
+  return std::format("Other({})", static_cast<u32>(kind));
+}
+
+void debug_line(std::string_view line) { emit(line); }
+
+std::atomic<u64>& traced() noexcept {
+  static std::atomic<u64> traced{0};
+  return traced;
+}
+
+void frame_push(std::string line) {
+  const std::lock_guard lock(g_frame_lock);
+  if (g_frame.size() < 256) g_frame.push_back(std::move(line));
+}
+
+void frame_mark_dropped() {
+  const std::lock_guard lock(g_frame_lock);
+  if (!g_frame.empty()) g_frame.back() += " DROPPED";
+}
+
 }  // namespace detail
+
+std::vector<std::string> take_frame() {
+  const std::lock_guard lock(g_frame_lock);
+  return std::exchange(g_frame, {});
+}
 
 void split_report(f64 frames) {
   std::array<f64, 4> based{};

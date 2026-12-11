@@ -1,5 +1,5 @@
 // draw.rs's State::draw and State::draw_indexed (gpu-draw-9a) with the
-// layer's modules. See draw_draw.h.
+// layer's modules, and their diagnostics (DrawDiagCalls). See draw_draw.h.
 #include "larp/gpu/draw_draw.h"
 
 #include <atomic>
@@ -28,8 +28,9 @@ object::This as_this(usize p) noexcept { return reinterpret_cast<object::This>(p
 
 // The asks of draw and draw_indexed: the layer's modules, and the hooks of
 // the commands and of those not ported yet (host.rs's read_into, the
-// expansion of rectangles until gpu-draw-9b).
-struct DrawReal {
+// expansion of rectangles until gpu-draw-9b); with diagnostics,
+// DrawDiagCalls.
+struct DrawReal : DrawDiagCalls {
   const DrawHooks& h = draw_hooks();
 
   static const pipeline::HostPipeline* host_pipeline(usize p) { return pipeline::host_pipeline(as_this(p)); }

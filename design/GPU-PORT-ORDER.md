@@ -173,3 +173,12 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
   `op_text` and `bytes_of`, for their port. Not here: `window_report` (the caller of `split_report`),
   `trace`, and the draws' and dispatches' calls of the helpers. `refdiff_gpu_draw_indirect_diag` compares
   them with draw.rs's items as they are.
+- `draw`'s diagnostics of `State::dispatch`, `dispatch_mesh`, `draw` and `draw_indexed` (`gpu/draw_dispatch.h`,
+  `gpu/draw_draw.h`), with `trace`, `reads`, `describe`, `FRAME`/`take_frame`, `dropped` (here
+  `mark_dropped`) and `list_dropped_roots` in `gpu/draw_diag.h`: the drops counted (`note_drop`,
+  `note_why_of`, a dropped dispatch's roots), `list::note_dispatch_x`, `note_op` with `op_text`,
+  `draw_bytes`, `cells_before`/`cells_after`, `record_before` with `passrec::after`, and `note_views`, on
+  the helpers of the `execute_indirect` port. Built always and kept when `diagnostics()`
+  (`LARP_DIAGNOSTICS`); pipeline, list, capture and shadow go through `DrawHooks`' diagnostics entries, and
+  the asks of the four templates are `DrawDiagCalls` (`DrawDiagNone` for stand-ins that do not look at
+  them). `refdiff_gpu_draw_dispatch_diag` compares them with draw.rs's items as they are.

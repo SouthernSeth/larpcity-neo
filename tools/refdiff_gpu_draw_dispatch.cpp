@@ -79,7 +79,7 @@ struct StSI {
 
 bool g_cut_said = false;
 
-struct AskSI {
+struct AskSI : dr::DrawDiagNone {
   static bool is_skipped(usize p) {
     say(" ks{:x}", p);
     return r(8) == 0;

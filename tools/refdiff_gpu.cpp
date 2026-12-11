@@ -1776,6 +1776,9 @@ int gpu_draw_indirect_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_indirect_diag.cpp: State::execute_indirect's diagnostics and draw_diag.h; -1 where the mode
 // is not its.
 int gpu_draw_indirect_diag_run(int argc, char** argv);
+// tools/refdiff_gpu_draw_dispatch_diag.cpp: the diagnostics of draw.rs's dispatches and draws; -1 where the mode is
+// not its.
+int gpu_draw_dispatch_diag_run(int argc, char** argv);
 
 int gpu_run(int argc, char** argv) {
   if (const int mem = gpu_mem_run(argc, argv); mem >= 0) return mem;
@@ -1860,6 +1863,7 @@ int gpu_run(int argc, char** argv) {
   if (const int slfg1 = gpu_slfg_init_run(argc, argv); slfg1 >= 0) return slfg1;
   if (const int indirect9 = gpu_draw_indirect_run(argc, argv); indirect9 >= 0) return indirect9;
   if (const int indirect9d = gpu_draw_indirect_diag_run(argc, argv); indirect9d >= 0) return indirect9d;
+  if (const int dispatch8d = gpu_draw_dispatch_diag_run(argc, argv); dispatch8d >= 0) return dispatch8d;
   if (const int safecopy_a2 = gpu_safecopy_run(argc, argv); safecopy_a2 >= 0) return safecopy_a2;
   if (const int texture_a3 = gpu_texture_run(argc, argv); texture_a3 >= 0) return texture_a3;
   if (const int alias_a4 = gpu_texture_alias_run(argc, argv); alias_a4 >= 0) return alias_a4;

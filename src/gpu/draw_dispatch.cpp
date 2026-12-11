@@ -1,5 +1,6 @@
 // draw.rs's State::dispatch and State::dispatch_mesh (gpu-draw-8c) with the
-// layer's modules. See draw_dispatch.h.
+// layer's modules, and their diagnostics (DrawDiagCalls). See
+// draw_dispatch.h.
 #include "larp/gpu/draw_dispatch.h"
 
 #include <atomic>
@@ -28,8 +29,8 @@ object::This as_this(usize p) noexcept { return reinterpret_cast<object::This>(p
 
 // The asks of dispatch and dispatch_mesh: the layer's modules, and the hooks
 // of the commands and of those not ported yet (host.rs's HostList, query.rs's
-// recording half).
-struct DispatchReal {
+// recording half); with diagnostics, DrawDiagCalls.
+struct DispatchReal : DrawDiagCalls {
   using Mesh = ID3D12GraphicsCommandList6*;
   const DrawHooks& h = draw_hooks();
 

@@ -693,7 +693,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/titleviews_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/watch_test.cpp $<$<PLATFORM_ID:Windows>:tests/unit/gpu/watch_install_test.cpp>)
   target_sources(larp_unit PRIVATE tests/unit/gpu/pieces_test.cpp $<$<PLATFORM_ID:Windows>:tests/unit/gpu/pieces_install_test.cpp>)
-  target_sources(larp_unit PRIVATE tests/unit/gpu/draw_test.cpp tests/unit/gpu/draw_copies_test.cpp tests/unit/gpu/draw_set_test.cpp tests/unit/gpu/draw_prep_test.cpp tests/unit/gpu/draw_ready_test.cpp tests/unit/gpu/draw_lists_test.cpp tests/unit/gpu/draw_tables_test.cpp tests/unit/gpu/draw_entries_test.cpp tests/unit/gpu/draw_heap_test.cpp tests/unit/gpu/draw_roots_test.cpp tests/unit/gpu/draw_bind_test.cpp tests/unit/gpu/draw_dispatch_test.cpp tests/unit/gpu/draw_draw_test.cpp tests/unit/gpu/draw_rects_test.cpp tests/unit/gpu/draw_indirect_test.cpp tests/unit/gpu/draw_diag_test.cpp tests/unit/gpu/draw_install_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/draw_test.cpp tests/unit/gpu/draw_copies_test.cpp tests/unit/gpu/draw_set_test.cpp tests/unit/gpu/draw_prep_test.cpp tests/unit/gpu/draw_ready_test.cpp tests/unit/gpu/draw_lists_test.cpp tests/unit/gpu/draw_tables_test.cpp tests/unit/gpu/draw_entries_test.cpp tests/unit/gpu/draw_heap_test.cpp tests/unit/gpu/draw_roots_test.cpp tests/unit/gpu/draw_bind_test.cpp tests/unit/gpu/draw_dispatch_test.cpp tests/unit/gpu/draw_draw_test.cpp tests/unit/gpu/draw_rects_test.cpp tests/unit/gpu/draw_indirect_test.cpp tests/unit/gpu/draw_diag_test.cpp tests/unit/gpu/draw_dispatch_diag_test.cpp tests/unit/gpu/draw_install_test.cpp)
   # larp-gpu: the frame-presentation modules.
   target_sources(larp_unit PRIVATE tests/unit/gpu/mfg_test.cpp
     tests/unit/gpu/framewaits_test.cpp tests/unit/gpu/planes_test.cpp
@@ -1416,6 +1416,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_draw_indirect_diag COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-indirect-diag -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_indirect_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_indirect_diag_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # The diagnostics of State's dispatch, dispatch_mesh, draw and draw_indexed, and draw_diag.h's trace
+  # (tools/refdiff_gpu_draw_dispatch_diag.cpp).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_draw_dispatch_diag.cpp)
+  add_test(NAME refdiff_gpu_draw_dispatch_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-dispatch-diag -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_dispatch_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_dispatch_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # fsrfg.rs (tools/refdiff_gpu_fsrfg.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_fsrfg.cpp)

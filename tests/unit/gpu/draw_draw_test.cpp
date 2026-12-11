@@ -57,7 +57,7 @@ struct St {
   const std::vector<dr::Root>& roots_ref(bool) const { return graphics; }
 };
 
-struct Fake {
+struct Fake : dr::DrawDiagNone {
   Pipe pipe;
   bool hud = false;
   std::optional<std::pair<u32, u32>> output;

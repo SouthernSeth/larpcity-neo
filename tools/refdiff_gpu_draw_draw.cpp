@@ -111,7 +111,7 @@ struct StSI {
 bool g_frontend_said = false;
 constexpr std::array<std::pair<u32, u32>, 3> kOuts = {{{2560, 1440}, {3840, 2160}, {3440, 1440}}};
 
-struct AskSI {
+struct AskSI : dr::DrawDiagNone {
   static const PipeSI* host_pipeline(usize p) {
     say(" hp{:x}", p);
     if (r(6) == 0) return nullptr;

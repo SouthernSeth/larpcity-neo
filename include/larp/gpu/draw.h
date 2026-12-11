@@ -21,8 +21,8 @@
 // D3D12 calls on the list's command list.
 //
 // Not ported: what only the Rust's `diagnostics` feature builds (the quad
-// counters, the frame's trace, the input counts, the sweep's findings,
-// `count_view`), but for the views' keys and what draw_diag.h ports.
+// counters, the input counts, the sweep's findings, `count_view`), but for
+// the views' keys and what draw_diag.h ports (the frame's trace among it).
 #pragma once
 
 #include <array>
@@ -531,6 +531,19 @@ struct DrawHooks {
   std::pair<u64, u64> (*barriers_epochs)(const HostList* list) = nullptr;
   void (*barriers_execution)(Execution e, bool first) = nullptr;
   void (*barriers_unordered)(bool indirect) = nullptr;
+  // --- diagnostics of the draws and dispatches (draw_diag.h) ---
+  // pipeline.rs's note_why_of(pipeline, why): a dispatch of `pipeline`
+  // dropped for `why`. Null: not counted.
+  void (*pipeline_note_why_of)(object::This pipeline, std::string why) = nullptr;
+  // list.rs's note_dispatch_x(threads, groups): a dispatch counted in
+  // threads, the threads asked and the groups it runs. Null: not counted.
+  void (*list_note_dispatch_x)(u64 threads, u64 groups) = nullptr;
+  // capture.rs's op(list, what): a line of the captured frame's operations,
+  // made only when one takes it. Null: not made.
+  void (*capture_op)(usize list, const std::function<std::string()>& what) = nullptr;
+  // shadow.rs's extent(address): the title buffer `address` lies in (start,
+  // length). Null: none.
+  std::optional<std::pair<u64, u64>> (*shadow_extent)(u64 address) = nullptr;
 };
 void set_draw_hooks(const DrawHooks& hooks) noexcept;
 [[nodiscard]] const DrawHooks& draw_hooks() noexcept;

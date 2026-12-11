@@ -23,10 +23,17 @@
 // DrawIndexedInstanced, host.rs's read_into and a host texture's
 // description are DrawHooks.
 //
-// Not ported: what only the Rust's `diagnostics` feature builds (trace,
-// note_op, draw_bytes, cells_before/after, record_before, passrec::after,
-// note_views, dropped). draw_diag.h has the helpers draw_bytes through
-// note_views (and DrawHooks the op_text and note_op entries) for that port.
+// What the Rust builds only with its `diagnostics` feature is built always
+// and kept when `diagnostics()` (draw_diag.h: LARP_DIAGNOSTICS builds, or as
+// the tests set it): the draw's trace line (trace), the listing's line
+// (HostList::note_op with State::op_text, in place of note_program), the
+// bytes of the programs LARP_DUMP_DRAW_BYTES names (draw_bytes), the
+// target's cells (cells_before/after), the pass recorder (record_before,
+// passrec's after) and the views' order (note_views); a draw not recorded
+// has its trace line marked dropped (draw.rs's `dropped`). The helpers are
+// draw_diag.h's; what they ask of modules not ported goes through
+// DrawHooks, and the asks are draw_dispatch.h's (DrawDiagNone,
+// DrawDiagCalls).
 #pragma once
 
 #include <algorithm>
@@ -34,9 +41,11 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include "larp/gpu/descriptor.h"
@@ -210,11 +219,16 @@ template <class A, class St>
 
 // State::draw. `a`: hudless_wanted, host_pipeline, before_target_draw,
 // rectangles, note_program, the hud asks, native_output, once_frontend,
-// viewports, scissors, draw_instanced, drawn, queried, dropped. `st`:
-// masked_out, prepare, topology, input_vertex, the hud fields.
+// viewports, scissors, draw_instanced, drawn, queried, dropped; with
+// diagnostics trace, note_op, op_text, draw_bytes, cells_before,
+// record_before (and the type Token), passrec_after, cells_after,
+// note_views, mark_dropped. `st`: masked_out, prepare, topology,
+// input_vertex, the hud fields.
 template <class A, class St>
 void draw_by(A& a, St& st, const HostList* list, u32 vertices, u32 instances, u32 first, u32 first_instance) {
   if (st.masked_out()) return;
+  const bool diag = diagnostics();
+  if (diag) a.trace(st, std::string_view("draw"), vertices, first);
   if (a.hudless_wanted()) before_shown_target_by(a, st, list, vertices == 3 && instances == 1);
   const bool ready = st.prepare(list, false);
   // A pipeline with the rectangle geometry stage draws the title's vertices
@@ -227,7 +241,18 @@ void draw_by(A& a, St& st, const HostList* list, u32 vertices, u32 instances, u3
     // Rectangles were expanded into their own vertex buffers.
     const u32 count = rects ? vertices / 3 * 6 : vertices;
     const u32 from = rects ? 0 : first;
-    note_program_by(a, st, list, "draw");
+    std::optional<Cells> cells;
+    typename A::Token recorded{};
+    if (diag) {
+      a.note_op(list, [&] { return a.op_text(st, std::format("draw {}x{}", count, instances), false); });
+      a.draw_bytes(st, list, std::nullopt);
+      cells = a.cells_before(st, list);
+      recorded = a.record_before(st, list, false, [&] {
+        return std::format("draw {}x{} from {} instance {}", count, instances, from, first_instance);
+      });
+    } else {
+      note_program_by(a, st, list, "draw");
+    }
     const std::optional<Viewport> hud = hud_viewport_by(a, st);
     std::optional<Viewport> frontend = hud;
     if (!frontend && count == 3 && instances == 1) frontend = native_frontend_viewport_by(a, st);
@@ -236,10 +261,18 @@ void draw_by(A& a, St& st, const HostList* list, u32 vertices, u32 instances, u3
     a.draw_instanced(list, count, instances, from, first_instance);
     if (hud) a.scissors(list, st.scissors);
     if (frontend) a.viewports(list, st.viewports);
+    if (diag) {
+      a.passrec_after(list, std::move(recorded));
+      a.cells_after(st, list, cells);
+      a.note_views(st, list, false, std::optional<std::optional<std::pair<u64, u64>>>());
+    }
     a.drawn();
   }
   a.queried(st, list, ran);
-  if (!ran) a.dropped();
+  if (!ran) {
+    a.dropped();
+    if (diag) a.mark_dropped(st.pipeline);
+  }
 }
 
 // State::draw_indexed. Indexed rectangles are drawn by the rectangle
@@ -249,12 +282,26 @@ template <class A, class St>
 void draw_indexed_by(A& a, St& st, const HostList* list, u32 indices, u32 instances, u32 first, i32 base,
                      u32 first_instance) {
   if (st.masked_out()) return;
+  const bool diag = diagnostics();
+  if (diag) a.trace(st, std::string_view("indexed"), indices, first);
   const bool lost = st.topology == kRectangles && !completes_rects_by(a, st);
   if (lost) a.once_indexed_rects();
   if (a.hudless_wanted()) before_shown_target_by(a, st, list, false);
   const bool ran = !lost && st.prepare(list, true);
   if (ran) {
-    note_program_by(a, st, list, "indexed");
+    std::optional<Cells> cells;
+    typename A::Token recorded{};
+    if (diag) {
+      a.note_op(list, [&] { return a.op_text(st, std::format("indexed {}x{}", indices, instances), false); });
+      a.draw_bytes(st, list, std::nullopt);
+      cells = a.cells_before(st, list);
+      recorded = a.record_before(st, list, false, [&] {
+        return std::format("indexed {}x{} from {} base {} instance {}", indices, instances, first, base,
+                           first_instance);
+      });
+    } else {
+      note_program_by(a, st, list, "indexed");
+    }
     const std::optional<Viewport> hud = hud_viewport_by(a, st);
     if (hud) {
       set_hud_scissors_by(a, st, list, *hud);
@@ -265,10 +312,18 @@ void draw_indexed_by(A& a, St& st, const HostList* list, u32 indices, u32 instan
       a.scissors(list, st.scissors);
       a.viewports(list, st.viewports);
     }
+    if (diag) {
+      a.passrec_after(list, std::move(recorded));
+      a.cells_after(st, list, cells);
+      a.note_views(st, list, false, std::optional<std::optional<std::pair<u64, u64>>>());
+    }
     a.drawn();
   }
   a.queried(st, list, ran);
-  if (!ran) a.dropped();
+  if (!ran) {
+    a.dropped();
+    if (diag) a.mark_dropped(st.pipeline);
+  }
 }
 
 // With the layer's modules (draw_draw.cpp).
