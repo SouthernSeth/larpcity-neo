@@ -1,6 +1,7 @@
 // copystat.rs's platform calls (include/larp/gpu/copystat.h): the clock, the
 // thread's id, the thread's and the process's processor times, the page
-// faults, a region's memory type.
+// faults, a region's memory type; and the memory line's: the process's and the
+// PC's memory, a region of the address space, the pages in the working set.
 #include "larp/gpu/copystat.h"
 
 #include <windows.h>
@@ -56,6 +57,42 @@ u32 platform_memory_type(usize at) noexcept {
   // A valid out pointer of the right size; zeroed (type 0) when the query fails.
   VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof(info));
   return info.Type;
+}
+
+std::array<u64, 2> platform_process_memory() noexcept {
+  PROCESS_MEMORY_COUNTERS c{};
+  c.cb = sizeof(c);
+  // Our own process and a sized structure.
+  K32GetProcessMemoryInfo(GetCurrentProcess(), &c, c.cb);
+  return {c.WorkingSetSize, c.PagefileUsage};
+}
+
+std::array<u64, 2> platform_system_memory() noexcept {
+  MEMORYSTATUSEX m{};
+  m.dwLength = sizeof(m);
+  // A sized structure.
+  GlobalMemoryStatusEx(&m);
+  return {m.ullAvailPhys, m.ullAvailPageFile};
+}
+
+bool platform_query_region(usize at, MemoryRegion& out) noexcept {
+  MEMORY_BASIC_INFORMATION m{};
+  // A valid out pointer of the right size.
+  if (VirtualQuery(reinterpret_cast<const void*>(at), &m, sizeof(m)) == 0) return false;
+  out.allocation_base = reinterpret_cast<usize>(m.AllocationBase);
+  out.base = reinterpret_cast<usize>(m.BaseAddress);
+  out.size = m.RegionSize;
+  out.state = m.State;
+  out.type = m.Type;
+  out.protect = m.Protect;
+  return true;
+}
+
+bool platform_query_working_set(std::span<std::array<usize, 2>> asked) noexcept {
+  static_assert(sizeof(std::array<usize, 2>) == sizeof(PSAPI_WORKING_SET_EX_INFORMATION));
+  // Our own process; `asked` holds that many entries of two words each
+  // (address, attributes), as the call fills them in.
+  return K32QueryWorkingSetEx(GetCurrentProcess(), asked.data(), static_cast<DWORD>(asked.size() * 16)) != 0;
 }
 
 }  // namespace larp::gpu::copystat::detail

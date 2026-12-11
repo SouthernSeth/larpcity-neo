@@ -11,14 +11,20 @@
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "larp/core/log.h"
+#include "larp/core/platform.h"
+#include "larp/gpu/pipeline.h"
 #include "larp/gpu/regions.h"
+#include "larp/gpu/resource.h"
 #include "larp/gpu/watch.h"
 
 namespace larp::gpu::copystat {
@@ -39,6 +45,13 @@ constexpr CopystatHooks default_hooks() noexcept {
   h.regions_refreshed = &regions::refreshed;
   h.regions_compared = &regions::compared;
   h.regions_log = &regions::log;
+  h.log_memory = &log_memory;
+  h.resource_host_textures = [] {
+    return std::array<u64, 2>{resource::g_host_textures[0].load(kRelaxed), resource::g_host_textures[1].load(kRelaxed)};
+  };
+  h.resource_copies_made = [] { return resource::g_copies_made.load(kRelaxed); };
+  h.resource_placed_textures = &resource::placed_textures;
+  h.pipeline_kept = &pipeline::kept;
   return h;
 }
 constinit CopystatHooks g_hooks = default_hooks();
@@ -322,6 +335,123 @@ void log_threads(f64 frames) {
       asked.empty() ? std::string("none") : asked, 100.0 * static_cast<f64>(fence[4]) / frames,
       static_cast<f64>(fence[5]) / 1e3 / static_cast<f64>(std::max<u64>(fence[4], 1)),
       100.0 * static_cast<f64>(fence[6]) / static_cast<f64>(std::max<u64>(fence[4], 1))));
+}
+
+// ---- The memory line ----
+
+// Our own allocations alive now, by size of block (under 4 KiB, to 64 KiB, to
+// 1 MiB, larger): bytes, then blocks (the Rust's OWN). "Our own" is what the
+// Counting allocator stands in front of; the memory map's "process heap
+// segments" hold the graphics runtime's and the driver's blocks too: this
+// says which part is ours.
+std::array<std::atomic<u64>, 8> g_own{};
+
+// Our own blocks of kBig bytes and more alive now: where each is (0: none) and
+// its bytes (BIG_AT, BIG_BYTES). The memory map lists the process's big
+// allocations by size without saying whose they are; the sizes here say which
+// of them are ours.
+std::array<std::atomic<usize>, 64> g_big_at{};
+std::array<std::atomic<u64>, 64> g_big_bytes{};
+
+// log_memory's: the memory lines said, and whether the walk of the address
+// space is running on its thread.
+std::atomic<u64> g_memory_lines{0};
+std::atomic<bool> g_walking{false};
+
+// VirtualQuery's states, types and protection the walk tells apart.
+constexpr u32 kMemCommit = 0x1000;
+constexpr u32 kMemFree = 0x1'0000;
+constexpr u32 kMemMapped = 0x4'0000;
+constexpr u32 kMemImage = 0x100'0000;
+constexpr u32 kPageWriteCombine = 0x400;
+
+f64 mib(u64 v) { return static_cast<f64>(v) / static_cast<f64>(1 << 20); }
+
+std::array<u64, 2> process_memory() {
+  return g_hooks.process_memory != nullptr ? g_hooks.process_memory() : detail::platform_process_memory();
+}
+
+std::array<u64, 2> system_memory() {
+  return g_hooks.system_memory != nullptr ? g_hooks.system_memory() : detail::platform_system_memory();
+}
+
+bool query_region(usize at, MemoryRegion& out) {
+  return g_hooks.query_region != nullptr ? g_hooks.query_region(at, out) : detail::platform_query_region(at, out);
+}
+
+bool query_working_set(std::span<std::array<usize, 2>> asked) {
+  return g_hooks.query_working_set != nullptr ? g_hooks.query_working_set(asked)
+                                              : detail::platform_query_working_set(asked);
+}
+
+// A figure the memory line reads (null: not there, 0).
+template <class T>
+T figure(T (*f)()) {
+  return f != nullptr ? f() : T{};
+}
+
+// Asks which of the pages in `asked` (address, answer) are in physical memory
+// and adds the bytes each stands for (kind, bytes) to its kind.
+void in_memory(std::vector<std::array<usize, 2>>& asked, std::vector<std::pair<usize, u64>>& stands,
+               std::array<u64, 10>& present) {
+  if (query_working_set(asked)) {
+    for (usize i = 0; i < asked.size() && i < stands.size(); ++i) {
+      // Bit 0 of the answer: the page is in the process's memory.
+      if ((asked[i][1] & 1) != 0) present[stands[i].first] += stands[i].second;
+    }
+  }
+  asked.clear();
+  stands.clear();
+}
+
+// Logs what the title textures' host copies are (Census): by where the
+// title's object lies, its kind and the host copy's size; the largest; and the
+// depth textures' twins, made with their texture, set against those ever
+// asked for.
+void log_texture_kinds(const Census& c) {
+  using Cell = std::array<u64, 2>;
+  const auto sum = [](std::span<const Cell> cells) {
+    Cell a{};
+    for (const Cell& cell : cells) a = {a[0] + cell[0], a[1] + cell[1]};
+    return a;
+  };
+  const auto place = [&](const std::array<std::array<Cell, kSizes.size()>, kKinds.size()>& by) {
+    std::vector<Cell> each;
+    for (const auto& k : by) each.push_back(sum(k));
+    const Cell all = sum(each);
+    std::string kinds;
+    for (usize i = 0; i < kKinds.size(); ++i) {
+      const auto& k = by[i];
+      if (std::none_of(k.begin(), k.end(), [](const Cell& cell) { return cell[0] > 0; })) continue;
+      const auto [n, bytes] = sum(k);
+      std::string sizes;
+      for (usize s = 0; s < kSizes.size(); ++s) {
+        if (k[s][0] == 0) continue;
+        if (!sizes.empty()) sizes += ", ";
+        sizes += std::format("{} {} {:.1f} MiB", kSizes[s], k[s][0], mib(k[s][1]));
+      }
+      if (!kinds.empty()) kinds += ", ";
+      kinds += std::format("{} {} {:.1f} MiB ({})", kKinds[i], n, mib(bytes), sizes);
+    }
+    return std::format("{} {:.1f} MiB: {}", all[0], mib(all[1]), kinds.empty() ? std::string("none") : kinds);
+  };
+  emit(std::format(
+      "memory of textures, host copies by place, kind and size: in the alias pool {}; outside the alias pool {}; no "
+      "host copy yet: in the alias pool {} ({:.1f} MiB of title memory), outside it {} ({:.1f} MiB)",
+      place(c.by[0]), place(c.by[1]), c.unmade[0][0], mib(c.unmade[0][1]), c.unmade[1][0], mib(c.unmade[1][1])));
+  std::string largest;
+  for (usize i = 0; i < c.largest.size(); ++i) {
+    if (i > 0) largest += "; ";
+    largest += c.largest[i].second;
+  }
+  emit(std::format("memory of textures, the {} largest host copies: {}", c.largest.size(), largest));
+  const auto& t = c.twins;
+  emit(std::format(
+      "memory of textures, depth twins: {} colour twins {:.1f} MiB, {} depth plane twins {:.1f} MiB, {} through "
+      "buffers {:.1f} MiB; asked for an unordered access view or barrier since made: {} colour twins {:.1f} MiB, {} "
+      "depth plane twins {:.1f} MiB; depth textures none of whose twins was ever asked for: {}, their twins and "
+      "through buffers {:.1f} MiB",
+      t[0], mib(t[1]), t[2], mib(t[3]), t[4], mib(t[5]), t[6], mib(t[7]), t[8], mib(t[9]), t[10], mib(t[11])));
 }
 
 }  // namespace
@@ -927,6 +1057,108 @@ void log(f64 frames) {
   call(h.askwhy_report, frames);
 }
 
+void log_memory() {
+  if (!diagnostics()) return;
+  const CopystatHooks& h = g_hooks;
+  const auto mb = [](u64 v) { return static_cast<f64>(v) / static_cast<f64>(1 << 20); };
+  const auto [working, private_bytes] = process_memory();
+  const auto [free_bytes, left] = system_memory();
+  const std::array<u64, 6> copies = figure(h.shadow_memory);
+  const std::array<u64, 2> textures = figure(h.resource_host_textures);
+  const std::array<u64, 6> made = figure(h.host_made);
+  const std::array<u64, 3> windows = figure(h.shadow_windows);
+  const Census textures_now = figure(h.resource_census);
+  const std::array<u64, 10>& census = textures_now.counts;
+  const u64 copies_made = figure(h.resource_copies_made);
+  const std::array<u64, 4> card = figure(h.host_video_memory);
+  // Everything the system says of the two memory groups, beside the budget
+  // and use the lines below print.
+  call(h.host_log_video_memory, std::string_view("with the memory line"));
+  // What else holds memory: the map, on a thread of its own, with every sixth
+  // line; and what the shader table keeps.
+  if (g_memory_lines.fetch_add(1, kRelaxed) % 6 == 5 && !g_walking.exchange(true, kRelaxed)) {
+    try {
+      std::thread([] {
+        thread::set_name("larp-memory-map");
+        detail::log_memory_map();
+        g_walking.store(false, std::memory_order_release);
+      }).detach();
+    } catch (const std::system_error&) {
+      g_walking.store(false, kRelaxed);
+    }
+  }
+  const std::array<u64, 4> kept = figure(h.pipeline_kept);
+  emit(std::format("memory kept beside the lines below: {} shader containers {:.0f} MB, {} translations {:.0f} MB",
+                   kept[0], mb(kept[1]), kept[2], mb(kept[3])));
+  emit(std::format(
+      "memory of textures: {} title textures have no host copy yet ({:.0f} MB of title memory); host copies the host "
+      "renders to or writes: {} alive {:.0f} MB; host copies the title fills: {} alive {:.0f} MB ({} of them placed); "
+      "{} host copies made in all; the card: {:.0f} MB in use of a budget of {:.0f} MB, {:.0f} MB of the PC's memory "
+      "shared with it in use",
+      census[2], mb(census[3]), census[0], mb(census[1]), census[4], mb(census[5]), census[6], copies_made, mb(card[1]),
+      mb(card[0]), mb(card[3])));
+  log_texture_kinds(textures_now);
+  call(h.regions_log_pool, std::span<const std::tuple<usize, usize, u64>>(textures_now.in_pool),
+       std::span<const std::tuple<usize, usize, u64, usize>>(textures_now.pool_all));
+  call(h.poolheap_report);
+  emit(std::format(
+      "memory let go since the start: {} windows outside buffers {:.0f} MB; of the windows alive, {:.0f} MB lie "
+      "between the lowest and highest address asked for in each",
+      windows[0], mb(windows[1]), mb(windows[2])));
+  emit(std::format(
+      "memory: {:.0f} MB private ({:.0f} MB of it in memory; the PC has {:.0f} MB free and {:.0f} MB left to commit); "
+      "host copies of title memory: {} alive {:.0f} MB, of them {} windows outside buffers {:.0f} MB; snapshot "
+      "buffers kept: {} reserving {:.0f} MB; host textures: {} alive {:.0f} MB, {} placed in title memory; made so "
+      "far: {} upload buffers {:.0f} MB, {} shared buffers {:.0f} MB, {} card buffers {:.0f} MB",
+      mb(private_bytes), mb(working), mb(free_bytes), mb(left), copies[0], mb(copies[1]), copies[2], mb(copies[3]),
+      copies[4], mb(copies[5]), textures[0], mb(textures[1]), figure(h.resource_placed_textures), made[0], mb(made[1]),
+      made[2], mb(made[3]), made[4], mb(made[5])));
+  emit(std::format(
+      "memory, placed textures: {} of them were asked for again with other filler words in their description (one "
+      "resource and host copy each since the filler left the key)",
+      figure(h.resource_placed_filler_twins)));
+  // What the line above leaves open: what is alive of the buffers "made so
+  // far", what the windows hold and what holds them, and what our own code has
+  // allocated.
+  const std::array<u64, 8> alive = figure(h.host_alive);
+  const std::array<u64, 7> window = figure(h.shadow_window_use);
+  const std::array<u64, 8> views = figure(h.descriptor_views_kept);
+  const std::array<u64, 8> own = detail::own_counts();
+  emit(std::format(
+      "memory, what holds it: {} host lists alive; their scratch memory: {} chunks {:.0f} MB, of them {} chunks "
+      "{:.0f} MB spare ({} taken from the spare ones so far); their other upload buffers: {} alive {:.0f} MB; windows "
+      "outside buffers: {:.0f} MB of their pages ever copied, {} shown by descriptor slots {:.0f} MB, {} held by "
+      "lists or the pass over the heap {:.0f} MB, {} asked for without a length {:.0f} MB; buffer views of the heap "
+      "whose slot showed another copy than the one brought up to date: {}; distinct views kept: {} ({} free) {:.0f} "
+      "MB; our own allocations: {:.0f} MB in {} blocks (under 4 KiB {:.0f} MB in {}, to 64 KiB {:.0f} MB in {}, to 1 "
+      "MiB {:.0f} MB in {}, larger {:.0f} MB in {})",
+      alive[0], alive[1], mb(alive[2]), alive[3], mb(alive[4]), alive[5], alive[6], mb(alive[7]), mb(window[0]),
+      window[1], mb(window[2]), window[3], mb(window[4]), window[5], mb(window[6]), figure(h.draw_heap_views_elsewhere),
+      views[0], views[1], mb(views[2]), mb(own[0] + own[1] + own[2] + own[3]), own[4] + own[5] + own[6] + own[7],
+      mb(own[0]), own[4], mb(own[1]), own[5], mb(own[2]), own[6], mb(own[3]), own[7]));
+  // Round 2: what the view table still holds and what goes around it, what
+  // host lists cost, the card's share that is the layer's own or the title's
+  // no more, and which big blocks are ours.
+  const std::array<u64, 4> lists = figure(h.host_lists);
+  emit(std::format(
+      "memory, more: views named whole in their records since the start: {} constant buffer views, {} views of "
+      "placed memory; of the view table's entries {} are constant buffer views and {} views of placed memory; shapes "
+      "of placed views kept: {}; host lists: {} made by the host, {} preludes made for them, private bytes grew "
+      "{:.0f} MB while lists were made; twins of depth textures: {:.0f} MB; host copies of placed textures whose "
+      "title memory is not mapped any more (estimate): {:.0f} MB, of them still shown by a descriptor slot {:.0f} "
+      "MB; our own blocks of 32 MB and more, in MB: {}",
+      views[6], views[7], views[3], views[4], views[5], lists[0], lists[1],
+      static_cast<f64>(static_cast<i64>(lists[2])) / static_cast<f64>(1 << 20), mb(census[7]), mb(census[8]),
+      mb(census[9]), detail::big_blocks()));
+  // Round 3: whether windows hold the same memory more than once (they can,
+  // once they are cut finer than 4 MiB), and how many host lists the title
+  // made and never used.
+  emit(std::format(
+      "memory, windows: the {:.0f} MB of windows lie over {:.0f} MB of title memory (the rest is memory that is in "
+      "more than one window, and is copied once for each); host lists never reset since they were made: {}",
+      mb(copies[3]), mb(figure(h.shadow_window_cover)), lists[3]));
+}
+
 void set_copystat_hooks(const CopystatHooks& hooks) noexcept { g_hooks = hooks; }
 CopystatHooks copystat_hooks() noexcept { return g_hooks; }
 
@@ -944,6 +1176,187 @@ std::string command_key(std::string_view op) {
   const std::string_view rest = head.substr(space + 1);
   return std::format("{} {}", head.substr(0, space), rest.substr(0, rest.find(' ')));
 }
+
+usize block_class(usize size) noexcept {
+  if (size < 0x1000) return 0;
+  if (size < 0x1'0000) return 1;
+  if (size < 0x10'0000) return 2;
+  return 3;
+}
+
+void own(usize size, bool made) noexcept {
+  const usize c = block_class(size);
+  if (made) {
+    g_own[c].fetch_add(size, kRelaxed);
+    g_own[4 + c].fetch_add(1, kRelaxed);
+  } else {
+    g_own[c].fetch_sub(size, kRelaxed);
+    g_own[4 + c].fetch_sub(1, kRelaxed);
+  }
+}
+
+void big(const void* at, usize size, bool made) noexcept {
+  if (size < kBig) return;
+  const auto where = reinterpret_cast<usize>(at);
+  for (usize i = 0; i < g_big_at.size(); ++i) {
+    if (made) {
+      usize empty = 0;
+      if (g_big_at[i].compare_exchange_strong(empty, where, kRelaxed, kRelaxed)) {
+        g_big_bytes[i].store(size, kRelaxed);
+        return;
+      }
+    } else if (g_big_at[i].load(kRelaxed) == where) {
+      g_big_bytes[i].store(0, kRelaxed);
+      g_big_at[i].store(0, kRelaxed);
+      return;
+    }
+  }
+}
+
+std::array<u64, 8> own_counts() noexcept {
+  std::array<u64, 8> out{};
+  for (usize i = 0; i < out.size(); ++i) out[i] = g_own[i].load(kRelaxed);
+  return out;
+}
+
+std::vector<u64> big_at(const void* at) {
+  std::vector<u64> out;
+  for (usize i = 0; i < g_big_at.size(); ++i)
+    if (g_big_at[i].load(kRelaxed) == reinterpret_cast<usize>(at)) out.push_back(g_big_bytes[i].load(kRelaxed));
+  return out;
+}
+
+void clear_big(std::span<const usize> at) noexcept {
+  for (usize i = 0; i < g_big_at.size(); ++i) {
+    if (std::find(at.begin(), at.end(), g_big_at[i].load(kRelaxed)) != at.end()) {
+      g_big_bytes[i].store(0, kRelaxed);
+      g_big_at[i].store(0, kRelaxed);
+    }
+  }
+}
+
+std::string big_blocks() {
+  std::vector<u64> sizes;
+  for (const auto& b : g_big_bytes)
+    if (const u64 v = b.load(kRelaxed); v != 0) sizes.push_back(v);
+  std::sort(sizes.begin(), sizes.end(), std::greater<>());
+  std::string text;
+  for (usize i = 0; i < sizes.size(); ++i) {
+    if (i > 0) text += ", ";
+    text += std::format("{:.2f}", mib(sizes[i]));
+  }
+  return text.empty() ? std::string("none") : text;
+}
+
+// The walk of the address space (the Rust's log_memory_map): what the process
+// has committed by kind, and how much of each kind is in physical memory (one
+// page in sixteen is asked about). The kinds tell the title's own memory from
+// ours: the title's heaps and page views lie at console addresses (below 1
+// TiB), everything the host allocates lies far above. The walk takes about
+// 0.6 s, so log_memory runs it on a thread of its own with every sixth line.
+void log_memory_map() {
+  static constexpr std::array<std::string_view, 10> kMapKinds = {
+      "the title's heaps (private, console addresses)",      "views of the title's pages (mapped, console addresses)",
+      "the title's page pool (mapped, 1 GB and more)",       "process heap segments (private, 15.8 MB each)",
+      "windows of title memory and other 4 MiB allocations", "write-combined (buffers shared with the card)",
+      "other private allocations of 1 MB and more",          "other private allocations under 1 MB",
+      "files and other mappings at host addresses",          "programs and libraries",
+  };
+  // Console addresses lie below this.
+  constexpr usize kHost = usize{1} << 40;
+  // One page asked about stands for this much.
+  constexpr usize kStep = usize{64} << 10;
+  const i64 started = clock_ns();
+  std::vector<MemoryRegion> regions;
+  usize at = 0;
+  for (;;) {
+    MemoryRegion m{};
+    if (!query_region(at, m)) break;
+    if (m.state != kMemFree) regions.push_back(m);
+    const usize next = m.size > ~usize{0} - m.base ? ~usize{0} : m.base + m.size;
+    if (next <= at) break;
+    at = next;
+  }
+  // Each allocation's whole size, reserved parts included.
+  std::unordered_map<usize, usize> whole;
+  for (const auto& r : regions) whole[r.allocation_base] += r.size;
+  const auto whole_of = [&](usize base) {
+    const auto it = whole.find(base);
+    return it == whole.end() ? usize{0} : it->second;
+  };
+  const auto kind = [&](const MemoryRegion& r) -> usize {
+    const usize size = whole_of(r.allocation_base);
+    const bool console = r.allocation_base < kHost;
+    if (r.type == kMemImage) return 9;
+    if (r.type == kMemMapped) {
+      if (!console) return 8;
+      return size >= usize{1} << 30 ? 2 : 1;
+    }
+    if (console) return 0;
+    if (size == 0xfd'0000) return 3;
+    if (size == usize{4} << 20) return 4;
+    if ((r.protect & kPageWriteCombine) != 0) return 5;
+    if (size >= usize{1} << 20) return 6;
+    return 7;
+  };
+  std::array<u64, 10> committed{};
+  std::array<u64, 10> present{};
+  std::vector<std::array<usize, 2>> asked;
+  std::vector<std::pair<usize, u64>> stands;
+  asked.reserve(4096);
+  stands.reserve(4096);
+  for (const auto& r : regions) {
+    if (r.state != kMemCommit) continue;
+    const usize k = kind(r);
+    committed[k] += r.size;
+    for (usize offset = 0; offset < r.size; offset += kStep) {
+      asked.push_back({r.base + offset, 0});
+      stands.emplace_back(k, std::min(kStep, r.size - offset));
+      if (asked.size() == 4096) in_memory(asked, stands, present);
+    }
+  }
+  if (!asked.empty()) in_memory(asked, stands, present);
+  std::string text;
+  for (usize k = 0; k < kMapKinds.size(); ++k) {
+    if (committed[k] == 0) continue;
+    if (!text.empty()) text += "; ";
+    text += std::format("{} {} MB ({} MB in memory)", kMapKinds[k], committed[k] >> 20, present[k] >> 20);
+  }
+  const i64 ended = clock_ns();
+  emit(std::format("memory map ({} regions, {} ms): {}", regions.size(),
+                   ended > started ? static_cast<u64>(ended - started) / 1'000'000 : 0, text));
+  // The private allocations the kinds above leave as "other" (and the
+  // write-combined ones), grouped by their size: the sizes name their owners.
+  // Committed bytes by allocation first, then allocations by (kind, whole
+  // size); in the order first met, as the report's ties stay.
+  Ordered<usize, std::pair<usize, u64>> by_allocation;
+  for (const auto& r : regions) {
+    if (r.state != kMemCommit) continue;
+    const usize k = kind(r);
+    if (k == 5 || k == 6) by_allocation.entry(r.allocation_base, {k, 0}).second += r.size;
+  }
+  Ordered<Range, std::pair<u64, u64>, PairHash> grouped;
+  for (const auto& [base, row] : by_allocation.items) {
+    auto& group = grouped.entry({row.first, whole_of(base)});
+    group.first += 1;
+    group.second += row.second;
+  }
+  std::vector<std::pair<Range, std::pair<u64, u64>>> groups = std::move(grouped.items);
+  std::stable_sort(groups.begin(), groups.end(),
+                   [](const auto& a, const auto& b) { return a.second.second > b.second.second; });
+  std::string biggest;
+  usize shown = 0;
+  for (; shown < groups.size() && shown < 20; ++shown) {
+    const auto& [key, row] = groups[shown];
+    if (shown > 0) biggest += "; ";
+    biggest += std::format("{} of {:.2f} MB{}: {} MB", row.first, mib(key.second),
+                           key.first == 5 ? " write-combined" : "", row.second >> 20);
+  }
+  emit(std::format("memory map, other private allocations by size, the {} biggest groups of {} (committed): {}", shown,
+                   groups.size(), biggest));
+}
+
+bool memory_map_walking() noexcept { return g_walking.load(std::memory_order_acquire); }
 
 void set_diagnostics(std::optional<bool> on) noexcept { g_forced.store(on ? (*on ? 1 : 0) : -1, kRelaxed); }
 
@@ -1018,6 +1431,8 @@ void reset_diagnostics() {
     const std::lock_guard guard(g_fence_last_lock);
     g_fence_last_set = {0, 0};
   }
+  while (g_walking.load(std::memory_order_acquire)) std::this_thread::yield();
+  g_memory_lines.store(0, kRelaxed);
   g_faults.store(0, kRelaxed);
   const std::lock_guard guard(g_cpu_lock);
   g_cpu = {0, 0};

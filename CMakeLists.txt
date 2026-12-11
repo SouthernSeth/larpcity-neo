@@ -619,6 +619,7 @@ if(LARP_TESTS)
   # larp-gpu: the release's small leaves and the modules ported after them.
   target_sources(larp_unit PRIVATE tests/unit/gpu/small_leaves_test.cpp tests/unit/gpu/ownedslab_test.cpp
     tests/unit/gpu/barriers_test.cpp tests/unit/gpu/copystat_diag_test.cpp tests/unit/gpu/hudless_test.cpp
+    tests/unit/gpu/copystat_memory_diag_test.cpp
     tests/unit/gpu/descriptor_stage_test.cpp tests/unit/gpu/texevents_test.cpp
     tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/shadow_test.cpp
     tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp
@@ -1582,6 +1583,14 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_copystat_diag COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copystat-diag -DARGS=100
     -DOUT=${PROJECT_BINARY_DIR}/gpu_copystat_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copystat_diag_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # copystat.rs's memory line: the allocation counting, the walk of the address space and the memory line
+  # (tools/refdiff_gpu_copystat_memory_diag.cpp; refdiff-rs runs its memory items, its maps insertion-ordered, its
+  # clock, Windows calls and the figures it reads stand-ins).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_copystat_memory_diag.cpp)
+  add_test(NAME refdiff_gpu_copystat_memory_diag COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copystat-memory-diag -DARGS=100
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_copystat_memory_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copystat_memory_diag_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # larp-gpu's memory-management cluster (tools/refdiff_gpu_mem.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_mem.cpp)

@@ -16,18 +16,24 @@
 // events, and log(): the copies line, the recording line, the frame account,
 // and their lists, with the other modules' reports in the Rust's order.
 //
-// What log() asks of others goes through CopystatHooks: the platform (the
-// clock, the thread's id, the thread's and the process's processor times, the
-// page faults, a region's memory type; null: the real one), regions.rs's
-// counts and log (by default regions::), and the other modules' reports,
-// each an entry named after the function it stands for (null: not there).
+// The memory line (log_memory, which log() calls through its `log_memory`
+// entry, by default this one): the process's and the PC's memory
+// (process_memory, system_memory), what the other modules hold, the title
+// textures' kinds (log_texture_kinds), with every sixth line the walk of the
+// address space on a thread of its own (log_memory_map, in_memory), and our
+// own allocations by size of block and our big blocks (the allocation
+// counting: OWN, block_class, own, BIG_AT, BIG_BYTES, kBig, big, big_blocks,
+// and Counting, the Rust's counting allocator as a wrapper of one).
 //
-// Not ported (a part of its own, behind the `log_memory` entry): the memory
-// line, log_memory and what only it reads: the walk of the address space
-// (log_memory_map, in_memory), the process's and the PC's memory
-// (process_memory, system_memory), the title textures' kinds
-// (log_texture_kinds), and the allocation counting (OWN, block_class, own,
-// BIG_AT, BIG_BYTES, big, big_blocks, the Counting allocator).
+// What log() and log_memory ask of others goes through CopystatHooks: the
+// platform (the clock, the thread's id, the thread's and the process's
+// processor times, the page faults, a region's memory type, the process's and
+// the PC's memory, the address space and the working set; null: the real
+// one), regions.rs's counts and log (by default regions::), the figures the
+// memory line reads from shadow, resource, host, pipeline, descriptor and
+// draw (by default resource's and pipeline's own where Neo has them), and the
+// other modules' reports, each an entry named after the function it stands
+// for (null: not there; a figure not there is 0).
 #pragma once
 
 #include <array>
@@ -37,7 +43,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include "larp/core/base.h"
 
@@ -252,6 +260,141 @@ void log(f64 frames);
 // first.
 using CommandTimes = std::pair<std::string, std::array<u64, 3>>;
 
+// ---- The memory line ----
+
+// resource.rs's KINDS and SIZES, the rows of Census::by: the kinds of title
+// textures by the bind flags the title gave them, and the size classes of
+// host copies (resource::kKinds and kSizes with its diagnostics, PR #202).
+inline constexpr std::array<std::string_view, 4> kKinds = {"depth", "render target", "unordered access only",
+                                                           "none of these"};
+inline constexpr std::array<std::string_view, 5> kSizes = {"under 1 MiB", "1 to 4 MiB", "4 to 16 MiB", "16 to 64 MiB",
+                                                           "64 MiB and over"};
+
+// What resource.rs's census finds, as the memory line reads it (the shape of
+// resource::Census with its diagnostics, PR #202).
+struct Census {
+  // Title textures with a host copy the host renders to or writes and those
+  // copies' bytes (colour twins included); title textures without a host copy
+  // and the bytes of title memory they are; host copies of textures the title
+  // fills and their bytes; of all title textures, the placed ones with a host
+  // copy; the bytes of the colour twins alone; and, of the host copies of
+  // placed textures the title fills, the bytes of those whose title memory is
+  // not mapped any more and of those a descriptor slot still shows.
+  std::array<u64, 10> counts{};
+  // Title textures with a host copy, by where the title's object lies (0: in
+  // the alias pool's reservation; 1: elsewhere), by kKinds and by the kSizes
+  // of the host copy: how many, and the host copies' bytes.
+  std::array<std::array<std::array<std::array<u64, 2>, kSizes.size()>, kKinds.size()>, 2> by{};
+  // Title textures with no host copy yet, by the same place: how many, and the
+  // bytes of title memory they are.
+  std::array<std::array<u64, 2>, 2> unmade{};
+  // The largest host copies, largest first: their bytes and what they are.
+  std::vector<std::pair<u64, std::string>> largest;
+  // Depth textures' twins: colour twins, depth plane twins and through
+  // buffers, how many and their bytes (0 to 5); the colour and plane twins
+  // ever asked for (6 to 9); the depth textures none of whose twins was ever
+  // asked for, and the bytes of all their twins and through buffers (10, 11).
+  std::array<u64, 12> twins{};
+  // The textures with a host copy whose object lies in the alias pool: their
+  // title memory (start, end) and their host copies' bytes.
+  std::vector<std::tuple<usize, usize, u64>> in_pool;
+  // Every texture whose object lies in the alias pool: its title memory
+  // (start, end), its host copy's bytes (0: none yet) and its kind.
+  std::vector<std::tuple<usize, usize, u64, usize>> pool_all;
+};
+
+// A region of the address space as VirtualQuery says it: the allocation it
+// belongs to, its start and bytes, its state (MEM_COMMIT, MEM_RESERVE,
+// MEM_FREE), type (MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE) and protection.
+struct MemoryRegion {
+  usize allocation_base = 0;
+  usize base = 0;
+  usize size = 0;
+  u32 state = 0;
+  u32 type = 0;
+  u32 protect = 0;
+};
+
+// Logs where the memory is: the process and the PC, then what the layer holds
+// by kind (alive now), then the host buffers made since the start; with every
+// sixth line, the walk of the address space (on a thread of its own). log()
+// calls it through its `log_memory` entry.
+void log_memory();
+
+// ---- The allocation counting ----
+
+// Blocks of this many bytes or more are said one by one (the memory line's
+// "our own blocks of 32 MB and more").
+inline constexpr usize kBig = usize{32} << 20;
+
+// An allocation's size and alignment (the Rust's Layout).
+struct Layout {
+  usize size = 0;
+  usize align = 1;
+};
+
+namespace detail {
+// A block of `size` bytes was made (or released): counted in its class of
+// size (OWN).
+void own(usize size, bool made) noexcept;
+// A block of kBig bytes or more was made at `at`, or released there (BIG_AT,
+// BIG_BYTES; 64 entries, a block that finds none free is not said).
+void big(const void* at, usize size, bool made) noexcept;
+}  // namespace detail
+
+// The Rust's Counting: an allocator with every block counted beside it (OWN,
+// big), the inner allocator `A` asked unchanged. `A` has what is called of it:
+// alloc(Layout), alloc_zeroed(Layout), dealloc(void*, Layout),
+// realloc(void*, Layout, usize). The Rust makes it the larp binary's global
+// allocator around mimalloc in diagnostics builds; here nothing installs it:
+// a LARP_DIAGNOSTICS build's operator new and delete would call it (see
+// design/GPU-PORT-ORDER.md). It counts whenever it is called, diagnostics() or
+// not: a block counted made must be counted released.
+template <class A>
+struct Counting {
+  A inner;
+
+  void* alloc(Layout layout) {
+    void* at = inner.alloc(layout);
+    if (at != nullptr) {
+      detail::own(layout.size, true);
+      detail::big(at, layout.size, true);
+    }
+    return at;
+  }
+
+  void* alloc_zeroed(Layout layout) {
+    void* at = inner.alloc_zeroed(layout);
+    if (at != nullptr) {
+      detail::own(layout.size, true);
+      detail::big(at, layout.size, true);
+    }
+    return at;
+  }
+
+  void dealloc(void* at, Layout layout) {
+    detail::own(layout.size, false);
+    detail::big(at, layout.size, false);
+    inner.dealloc(at, layout);
+  }
+
+  void* realloc(void* at, Layout layout, usize size) {
+    // The old block's entry goes while `at` is still ours: once the inner
+    // realloc moves the block, another thread may be given `at` and record its
+    // own block there.
+    detail::big(at, layout.size, false);
+    void* moved = inner.realloc(at, layout, size);
+    if (moved == nullptr) {
+      detail::big(at, layout.size, true);
+    } else {
+      detail::own(layout.size, false);
+      detail::own(size, true);
+      detail::big(moved, size, true);
+    }
+    return moved;
+  }
+};
+
 struct CopystatHooks {
   // ---- The platform (null: the real one) ----
   // A monotonic clock in nanoseconds, the one `recorded`'s time points are of
@@ -267,6 +410,17 @@ struct CopystatHooks {
   u64 (*page_faults)() = nullptr;
   // VirtualQuery's Type of the region at `at` (0 when the query fails).
   u32 (*memory_type)(usize at) = nullptr;
+  // The memory line's: the process's memory in bytes, in physical memory and
+  // committed (K32GetProcessMemoryInfo's WorkingSetSize and PagefileUsage);
+  // the PC's, physical memory free and what is left to commit
+  // (GlobalMemoryStatusEx's ullAvailPhys and ullAvailPageFile).
+  std::array<u64, 2> (*process_memory)() = nullptr;
+  std::array<u64, 2> (*system_memory)() = nullptr;
+  // The walk's: VirtualQuery of the region at `at` (false: the query failed),
+  // and K32QueryWorkingSetEx of the pages in `asked` (address, answer: bit 0
+  // of the answer, the page is in the process's memory; false: it failed).
+  bool (*query_region)(usize at, MemoryRegion& out) = nullptr;
+  bool (*query_working_set)(std::span<std::array<usize, 2>> asked) = nullptr;
 
   // ---- Other modules (null: not there) ----
   // regions.rs's counts of a range refreshed and compared, and its log (by
@@ -304,16 +458,61 @@ struct CopystatHooks {
   void (*formatviews_report)(f64 frames) = nullptr;
   void (*halves_report)(f64 frames) = nullptr;
   void (*copyback_report)(f64 frames) = nullptr;
-  // copystat's own memory line (log_memory: not ported), between the threads'
+  // copystat's own memory line (by default log_memory), between the threads'
   // lines and the refreshed ranges;
   void (*log_memory)() = nullptr;
   // and these after regions_log, last.
   void (*finals_report)(f64 frames) = nullptr;
   void (*shadow_padded_report)(f64 frames) = nullptr;
   void (*askwhy_report)(f64 frames) = nullptr;
+
+  // ---- What the memory line reads (null: not there, its figures 0) ----
+  // shadow::memory: host copies alive and their bytes, of them the windows
+  // outside buffers and their bytes, the snapshot buffers kept and the bytes
+  // they reserve; shadow::windows: windows let go since the start and their
+  // bytes, and the bytes of the windows alive between the lowest and highest
+  // address asked for in each; shadow::window_use: the bytes of the windows'
+  // pages ever copied, the windows a slot shows and their bytes, those a list
+  // or the pass over the heap holds and their bytes, those asked for without a
+  // length and their bytes; shadow::window_cover: the bytes of title memory
+  // the windows lie over.
+  std::array<u64, 6> (*shadow_memory)() = nullptr;
+  std::array<u64, 3> (*shadow_windows)() = nullptr;
+  std::array<u64, 7> (*shadow_window_use)() = nullptr;
+  u64 (*shadow_window_cover)() = nullptr;
+  // resource::HOST_TEXTURES (host textures alive and their bytes),
+  // COPIES_MADE, placed_textures (by default resource's own), and the
+  // diagnostics' census and placed_filler_twins (PR #202).
+  std::array<u64, 2> (*resource_host_textures)() = nullptr;
+  u64 (*resource_copies_made)() = nullptr;
+  u64 (*resource_placed_textures)() = nullptr;
+  Census (*resource_census)() = nullptr;
+  u64 (*resource_placed_filler_twins)() = nullptr;
+  // host::MADE (upload, shared and card buffers made: count, bytes), ALIVE
+  // (host lists; scratch chunks and bytes, of them spare, taken from the
+  // spare; other upload buffers and bytes) and LISTS (lists made, preludes,
+  // the private bytes' growth while lists were made, lists never reset).
+  std::array<u64, 6> (*host_made)() = nullptr;
+  std::array<u64, 8> (*host_alive)() = nullptr;
+  std::array<u64, 4> (*host_lists)() = nullptr;
+  // The host's Host::video_memory (the card's budget and use, then the PC's
+  // memory shared with it; the Rust's none: 0s) and log_video_memory.
+  std::array<u64, 4> (*host_video_memory)() = nullptr;
+  void (*host_log_video_memory)(std::string_view when) = nullptr;
+  // pipeline::kept (by default pipeline's own): shader containers and their
+  // bytes, translations and their bytes.
+  std::array<u64, 4> (*pipeline_kept)() = nullptr;
+  // descriptor::views_kept, draw::HEAP_VIEWS_ELSEWHERE.
+  std::array<u64, 8> (*descriptor_views_kept)() = nullptr;
+  u64 (*draw_heap_views_elsewhere)() = nullptr;
+  // What the memory line calls after the textures' kinds: regions::log_pool
+  // with the census's in_pool and pool_all (PR #207), and poolheap::report.
+  void (*regions_log_pool)(std::span<const std::tuple<usize, usize, u64>> textures,
+                           std::span<const std::tuple<usize, usize, u64, usize>> all) = nullptr;
+  void (*poolheap_report)() = nullptr;
 };
-// Replaces the hooks (the default table: the platform's, and regions'
-// refreshed, compared and log).
+// Replaces the hooks (the default table: the platform's, regions' refreshed,
+// compared and log, log_memory, and resource's and pipeline's figures).
 void set_copystat_hooks(const CopystatHooks& hooks) noexcept;
 [[nodiscard]] CopystatHooks copystat_hooks() noexcept;
 
@@ -329,10 +528,31 @@ namespace detail {
 [[nodiscard]] std::array<u64, 2> platform_process_times() noexcept;
 [[nodiscard]] u64 platform_page_faults() noexcept;
 [[nodiscard]] u32 platform_memory_type(usize at) noexcept;
+[[nodiscard]] std::array<u64, 2> platform_process_memory() noexcept;
+[[nodiscard]] std::array<u64, 2> platform_system_memory() noexcept;
+[[nodiscard]] bool platform_query_region(usize at, MemoryRegion& out) noexcept;
+[[nodiscard]] bool platform_query_working_set(std::span<std::array<usize, 2>> asked) noexcept;
+// The class of OWN a block of `size` bytes counts in (under 4 KiB, to 64 KiB,
+// to 1 MiB, larger).
+[[nodiscard]] usize block_class(usize size) noexcept;
+// OWN: our own allocations alive by class, bytes (0 to 3) then blocks (4 to 7).
+[[nodiscard]] std::array<u64, 8> own_counts() noexcept;
+// The big blocks' entries at `at`, in bytes (tests).
+[[nodiscard]] std::vector<u64> big_at(const void* at);
+// Empties the big blocks' entries at the addresses given (tests: theirs only).
+void clear_big(std::span<const usize> at) noexcept;
+// The sizes of our own big blocks alive, largest first, in MB ("none").
+[[nodiscard]] std::string big_blocks();
+// The walk of the address space and its two lines, on the calling thread
+// (log_memory runs it on a thread of its own with every sixth line), and
+// whether that thread is walking now.
+void log_memory_map();
+[[nodiscard]] bool memory_map_walking() noexcept;
 // Tests and refdiff: keep the diagnostics or not (none: LARP_DIAGNOSTICS
 // decides), where the lines go (null: the log, at debug), and everything back
-// to the start (the clock's epoch and the calling thread's own state
-// included).
+// to the start (the clock's epoch, the calling thread's own state and the
+// memory lines' count included; a walk of the address space under way is
+// waited for; the allocation counts stay, as they count blocks still alive).
 void set_diagnostics(std::optional<bool> on) noexcept;
 void set_line_sink(void (*sink)(std::string_view line)) noexcept;
 void reset_diagnostics();

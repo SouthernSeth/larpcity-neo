@@ -1775,6 +1775,8 @@ int gpu_slfg_init_run(int argc, char** argv);
 int gpu_draw_indirect_run(int argc, char** argv);
 // tools/refdiff_gpu_copystat_diag.cpp: copystat.rs; -1 where the mode is not its.
 int gpu_copystat_diag_run(int argc, char** argv);
+// tools/refdiff_gpu_copystat_memory_diag.cpp: copystat.rs's memory line; -1 where the mode is not its.
+int gpu_copystat_memory_diag_run(int argc, char** argv);
 
 int gpu_run(int argc, char** argv) {
   if (const int mem = gpu_mem_run(argc, argv); mem >= 0) return mem;
@@ -1877,6 +1879,8 @@ int gpu_run(int argc, char** argv) {
   if (const int rt_a13 = gpu_rt_jobs_run(argc, argv); rt_a13 >= 0) return rt_a13;
   if (const int indirect_a1 = gpu_indirect_run(argc, argv); indirect_a1 >= 0) return indirect_a1;
   if (const int copystat_diag = gpu_copystat_diag_run(argc, argv); copystat_diag >= 0) return copystat_diag;
+  if (const int copystat_memory = gpu_copystat_memory_diag_run(argc, argv); copystat_memory >= 0)
+    return copystat_memory;
   if (argc >= 3 && std::strcmp(argv[1], "gpu-leaves") == 0) return gpu_leaves_cases(std::strtoull(argv[2], nullptr, 10));
   if (argc >= 3 && std::strcmp(argv[1], "gpu-barriers") == 0)
     return gpu_barriers_cases(std::strtoull(argv[2], nullptr, 10));
