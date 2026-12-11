@@ -1703,6 +1703,7 @@ int gpu_wcheap_run(int argc, char** argv);
 int gpu_capture_run(int argc, char** argv);
 // tools/refdiff_gpu_capture_diag.cpp: capture.rs's diagnostics; -1 where the mode is not its.
 int gpu_capture_diag_run(int argc, char** argv);
+int gpu_capture_dumps_run(int argc, char** argv);
 // tools/refdiff_gpu_bvh.cpp: bvh.rs; -1 where the mode is not its.
 int gpu_bvh_run(int argc, char** argv);
 // tools/refdiff_gpu_rt_prebuild.cpp: rt.rs's description side; -1 where the mode is not its.
@@ -1869,6 +1870,7 @@ int gpu_run(int argc, char** argv) {
   if (const int wcheap_d4 = gpu_wcheap_run(argc, argv); wcheap_d4 >= 0) return wcheap_d4;
   if (const int capture_d5 = gpu_capture_run(argc, argv); capture_d5 >= 0) return capture_d5;
   if (const int capture_diag = gpu_capture_diag_run(argc, argv); capture_diag >= 0) return capture_diag;
+  if (const int capture_dumps = gpu_capture_dumps_run(argc, argv); capture_dumps >= 0) return capture_dumps;
   if (const int bvh_a7 = gpu_bvh_run(argc, argv); bvh_a7 >= 0) return bvh_a7;
   if (const int rt_a8 = gpu_rt_prebuild_run(argc, argv); rt_a8 >= 0) return rt_a8;
   if (const int rt_a9 = gpu_rt_memory_run(argc, argv); rt_a9 >= 0) return rt_a9;

@@ -169,3 +169,10 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
   `recent_levels`). Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); the files and the probe's
   copies go through `CaptureCalls`. Not ported: the target dumps, the cells and the bytes
   (`LARP_DUMP_DRAW_BYTES`). `refdiff_gpu_capture_diag` compares them with capture.rs as it is.
+- `capture`'s diagnostics, second part (`gpu/capture.h`, `src/gpu/capture_dumps.cpp`): the target dumps
+  (`note_target`, `dump_targets`, with `dump_one`, `stencil_values` and `to_rgba`), the cells (`probe_cells`,
+  `cells_of_draw`; `frame-<n>-cells.txt`) and the bytes (`LARP_DUMP_DRAW_BYTES`: its parser, `bytes_wanted`,
+  `draw_bytes`; `frame-<n>-bytes.txt`). Built always and kept when `diagnostics()`; host's lists, `read_title`,
+  `resource::host_copy` and barriers' `bracket`, `read_first`, `record_textures` and `wait(Dump)` go through
+  `CaptureCalls` (Host::execute is null until host-17). Callers not wired (queue's present, draw).
+  `refdiff_gpu_capture_dumps` compares them with capture.rs as it is, Rust's f32 Display and Debug included.

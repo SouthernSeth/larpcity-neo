@@ -2,7 +2,10 @@
 // queue::presented, std::fs::remove_file and std::fs::write (their io::Error Display: "<system message> (os error
 // N)"), the stored-block zlib stream (gpu/capture.h's known difference), a thread named as the Rust's, the log
 // (target larp_gpu::capture), and the D3D12 calls of read_back_of/save_read_back with hostmem's count; for the
-// diagnostics, the ops files (std::fs::File: created, written, closed) and the probe's boxed copies.
+// diagnostics, the ops files (std::fs::File: created, written, closed), the probe's boxed copies, and for the target
+// dumps, cells and bytes host() and its lists (Host::execute is not ported, host-17: null), read_title, host_copy,
+// barriers' bracket, read_first (barriers.rs's, diagnostics only: ported here on barriers::around), record_textures
+// and wait(Wait::Dump) (CopyBefore's barrier, the same) and CopyBufferRegion.
 // shader_replace.h first: its `interface` names are a macro once windows.h is in (capture.h).
 #include "larp/gpu/shader_replace.h"
 #include "larp/gpu/capture.h"
@@ -16,8 +19,14 @@
 
 #include "larp/core/log.h"
 #include "larp/core/switch.h"
+#include "larp/gpu/barriers.h"
+#include "larp/gpu/host.h"
+#include "larp/gpu/host_list.h"
+#include "larp/gpu/host_lists.h"
+#include "larp/gpu/host_memory.h"
 #include "larp/gpu/hostmem.h"
 #include "larp/gpu/queue.h"
+#include "larp/gpu/resource.h"
 
 namespace larp::gpu::capture {
 
@@ -149,6 +158,23 @@ std::optional<std::string> spawn(std::string_view name, std::function<void()> wo
   return std::nullopt;
 }
 
+// barriers.rs's read_first (diagnostics): the two barriers around a copy out of the first subresource of a title
+// texture a command of the title's in the list just used with legacy state `last`, by the layout that use needs;
+// none where the layout holds the copy's read.
+std::optional<std::array<barriers::Texture, 2>> read_first(ID3D12Resource* texture, u32 last, bool depth) {
+  u32 layout = 0;
+  if (last == 0x4) {
+    layout = barriers::kLayoutRenderTarget;
+  } else if (last == 0x8 && !depth) {
+    layout = barriers::kLayoutUnorderedAccess;
+  } else if (last == 0x10) {
+    layout = barriers::kLayoutDepthStencilWrite;
+  } else {
+    return std::nullopt;
+  }
+  return barriers::around(texture, {0, 0, 0, 0, 0, 0}, layout, barriers::kAccessCopySource);
+}
+
 }  // namespace
 
 CaptureCalls real_capture_calls() {
@@ -187,6 +213,31 @@ CaptureCalls real_capture_calls() {
   c.copy_texture_box = [](ID3D12GraphicsCommandList* list, const D3D12_TEXTURE_COPY_LOCATION& to,
                           const D3D12_TEXTURE_COPY_LOCATION& from,
                           const D3D12_BOX& box) { list->CopyTextureRegion(&to, 0, 0, 0, &from, &box); };
+  c.host_device = []() -> ID3D12Device* {
+    const host::Host* h = host::host();
+    return h == nullptr ? nullptr : h->device;
+  };
+  c.new_list = []() -> list::HostList* {
+    const host::Host* h = host::host();
+    if (h == nullptr) return nullptr;
+    auto made = host::new_list(*h);
+    return made ? made->release() : nullptr;
+  };
+  c.list_commands = [](const list::HostList* list) { return list->list; };
+  c.close_list = [](const list::HostList* list) { list->close(); };
+  c.drop_list = [](list::HostList* list) { delete list; };
+  c.read_title = [](u64 at, std::span<u8> out) { return host::read_title(reinterpret_cast<const u8*>(at), out); };
+  c.host_copy = [](object::This resource) { return resource::host_copy(resource); };
+  c.bracket = &barriers::bracket;
+  c.read_first = &read_first;
+  c.record_textures = &barriers::record_textures;
+  c.wait_dump = [](const list::HostList* list) {
+    // (Not the dump's draw's number for what follows.)
+    keep_last_op([list] { barriers::wait(list, list::Wait::CopyBefore); });
+  };
+  c.copy_buffer_region = [](ID3D12GraphicsCommandList* list, ID3D12Resource* to, u64 to_offset, ID3D12Resource* from,
+                            u64 from_offset,
+                            u64 bytes) { list->CopyBufferRegion(to, to_offset, from, from_offset, bytes); };
   return c;
 }
 

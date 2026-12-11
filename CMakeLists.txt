@@ -307,6 +307,8 @@ target_sources(larp_gpu PRIVATE src/gpu/wcheap.cpp)
 target_sources(larp_gpu PRIVATE src/gpu/capture.cpp $<$<PLATFORM_ID:Windows>:src/gpu/capture_win.cpp>)
 # capture.rs's diagnostics: the operations' lines, the ring before the world, the probe and black.
 target_sources(larp_gpu PRIVATE src/gpu/capture_diag.cpp)
+# capture.rs's diagnostics, second part: the target dumps, the cells, the bytes (LARP_DUMP_DRAW_BYTES).
+target_sources(larp_gpu PRIVATE src/gpu/capture_dumps.cpp)
 # bvh.rs (gpu-mods-a-7): the console's ray-tracing structure builder at its API boundary.
 target_sources(larp_gpu PRIVATE src/gpu/bvh.cpp $<$<PLATFORM_ID:Windows>:src/gpu/bvh_win.cpp>)
 # rt.rs (gpu-mods-a-8..): host ray-tracing structures in place of the console's; rt-2, the description side.
@@ -672,6 +674,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/wcheap_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/capture_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/capture_diag_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/capture_dumps_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/bvh_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/rt_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/rt_memory_test.cpp)
@@ -1359,6 +1362,13 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_capture_diag COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-capture-diag -DARGS=300
     -DOUT=${PROJECT_BINARY_DIR}/gpu_capture_diag_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_capture_diag_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # capture.rs's diagnostics, second part: the target dumps, the cells, the bytes and LARP_DUMP_DRAW_BYTES' parser
+  # (tools/refdiff_gpu_capture_dumps.cpp; refdiff-rs as above, `dumps`).
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_capture_dumps.cpp)
+  add_test(NAME refdiff_gpu_capture_dumps COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-capture-dumps -DARGS=300
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_capture_dumps_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_capture_dumps_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # wcheap.rs (tools/refdiff_gpu_wcheap.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_wcheap.cpp)

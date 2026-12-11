@@ -237,6 +237,7 @@ void detail::forget_diagnostics_for_tests() {
     g_levels.clear();
   }
   t_last_op = 0;
+  detail::forget_dumps_for_tests();
 }
 
 }  // namespace larp::gpu::capture

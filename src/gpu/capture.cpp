@@ -45,6 +45,19 @@ CaptureCalls filled(const CaptureCalls& in) {
   LARP_CAPTURE_FILL(append_file)
   LARP_CAPTURE_FILL(close_file)
   LARP_CAPTURE_FILL(copy_texture_box)
+  LARP_CAPTURE_FILL(host_device)
+  LARP_CAPTURE_FILL(new_list)
+  LARP_CAPTURE_FILL(list_commands)
+  LARP_CAPTURE_FILL(close_list)
+  LARP_CAPTURE_FILL(execute)
+  LARP_CAPTURE_FILL(drop_list)
+  LARP_CAPTURE_FILL(read_title)
+  LARP_CAPTURE_FILL(host_copy)
+  LARP_CAPTURE_FILL(bracket)
+  LARP_CAPTURE_FILL(read_first)
+  LARP_CAPTURE_FILL(record_textures)
+  LARP_CAPTURE_FILL(wait_dump)
+  LARP_CAPTURE_FILL(copy_buffer_region)
   return out;
 }
 
